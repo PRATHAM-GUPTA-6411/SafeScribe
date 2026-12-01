@@ -1,138 +1,267 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0f1419" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#111418" />
     <meta name="description" content="Private notes encrypted on your device. The app host cannot read them." />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>SafeScribe</title>
     <link rel="manifest" href="manifest.json" />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icon.svg" />
+    <script>
+      try { var t = localStorage.getItem("ss-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+    </script>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <div class="bg-glow" aria-hidden="true"></div>
+    <!-- Icon sprite -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+      <symbol id="i-notes" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></symbol>
+      <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13l2.5-8h11L20 13v6H4z"/><path d="M4 13h4.5l1.5 2.5h4l1.5-2.5H20"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+      <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 20V9M7 14l5-5 5 5M5 4h14"/></symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol>
+      <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
+      <symbol id="i-restore" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3z"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+    </svg>
 
-    <!-- ============================================================
-         Screen: Google Sign-In
-         ============================================================ -->
-    <section id="screen-login" class="screen" hidden>
-      <div class="card auth-card">
-        <div class="brand">
-          <img src="icon.svg" alt="" width="64" height="64" />
-          <h1>SafeScribe</h1>
-          <p class="lede">Notes are encrypted on your device before they are saved. The people who built or host this app cannot read them.</p>
-        </div>
-        <div id="config-warning" class="banner warning" hidden>
-          Firebase is not configured yet. Open <code>firebase.js</code> and paste your project keys, then refresh. See README.md.
-        </div>
-        <button type="button" id="btn-google" class="btn primary">
-          <span class="google-g" aria-hidden="true">G</span>
-          Continue with Google
+    <!-- ============================ Sign in ============================ -->
+    <section id="screen-login" class="screen center-screen" hidden>
+      <div class="auth-card">
+        <img src="icon.svg" alt="" width="56" height="56" class="auth-logo" />
+        <h1>SafeScribe</h1>
+        <p class="lede">Your notes, encrypted on your device before they are saved. Nobody else can read them — not even the app's host.</p>
+        <div id="config-warning" class="banner warning" hidden>Firebase could not load. Check your connection and refresh.</div>
+        <button type="button" id="btn-google" class="btn primary wide">
+          <span class="google-g" aria-hidden="true">G</span> Continue with Google
         </button>
         <p id="login-error" class="error" role="alert" hidden></p>
         <ul class="privacy-points">
-          <li>AES encryption in the browser (CryptoJS)</li>
+          <li>AES-256-GCM encryption in your browser</li>
           <li>Firestore stores ciphertext only</li>
           <li>Your vault password never leaves this device</li>
         </ul>
       </div>
     </section>
 
-    <!-- ============================================================
-         Screen: vault password (decrypt key — local only)
-         ============================================================ -->
-    <section id="screen-unlock" class="screen" hidden>
-      <div class="card auth-card">
+    <!-- ============================ Unlock ============================ -->
+    <section id="screen-unlock" class="screen center-screen" hidden>
+      <div class="auth-card">
         <div class="user-chip">
-          <img id="unlock-avatar" alt="" width="36" height="36" />
+          <img id="unlock-avatar" referrerpolicy="no-referrer" alt="" width="36" height="36" />
           <div>
             <strong id="unlock-name"></strong>
             <span id="unlock-email"></span>
           </div>
         </div>
         <h2 id="unlock-heading">Unlock your vault</h2>
-        <p id="unlock-lede" class="lede">This is not your Google password. It encrypts notes on this device and is never sent to Firebase.</p>
+        <p id="unlock-lede" class="lede">This is not your Google password. It encrypts notes on this device and is never sent anywhere.</p>
         <form id="form-unlock">
           <label for="vault-password">Vault password</label>
           <div class="password-field">
-            <input id="vault-password" name="password" type="password" autocomplete="current-password" required minlength="8" placeholder="At least 8 characters" />
+            <input id="vault-password" type="password" autocomplete="current-password" required minlength="8" placeholder="At least 8 characters" />
             <button type="button" class="btn-eye" data-toggle-password="vault-password" aria-pressed="false">Show</button>
           </div>
           <div id="confirm-wrap" hidden>
             <label for="vault-confirm">Confirm password</label>
             <div class="password-field">
-              <input id="vault-confirm" name="confirm" type="password" autocomplete="new-password" minlength="8" placeholder="Type it again" />
+              <input id="vault-confirm" type="password" autocomplete="new-password" minlength="8" placeholder="Type it again" />
               <button type="button" class="btn-eye" data-toggle-password="vault-confirm" aria-pressed="false">Show</button>
             </div>
           </div>
-          <button type="submit" id="btn-unlock-submit" class="btn primary">Unlock notes</button>
+          <button type="submit" id="btn-unlock-submit" class="btn primary wide">Unlock notes</button>
         </form>
+        <p id="unlock-progress" class="muted small-text" hidden></p>
         <p id="unlock-error" class="error" role="alert" hidden></p>
-        <p id="reset-copy" class="reset-copy" hidden><strong>This cannot be undone.</strong> Your notes are encrypted with the old password and cannot be recovered. Resetting deletes all encrypted notes and lets you create a new vault password.</p>
-        <button type="button" id="btn-forgot" class="btn-link">Forgot vault password?</button>
-        <button type="button" id="btn-cancel-reset" class="btn-link" hidden>Back to unlock</button>
-        <button type="button" id="btn-signout-unlock" class="btn ghost">Sign out</button>
+        <p id="reset-copy" class="reset-copy" hidden><strong>This cannot be undone.</strong> Notes encrypted with the old password cannot be recovered. Resetting deletes all of them and lets you set a new vault password.</p>
+        <div class="auth-links">
+          <button type="button" id="btn-forgot" class="btn-link">Forgot vault password?</button>
+          <button type="button" id="btn-cancel-reset" class="btn-link" hidden>Back to unlock</button>
+          <button type="button" id="btn-signout-unlock" class="btn-link">Sign out</button>
+        </div>
       </div>
     </section>
 
-    <!-- ============================================================
-         Screen: notes workspace
-         ============================================================ -->
-    <section id="screen-app" class="screen app-screen" hidden>
-      <header class="app-header">
-        <div class="header-brand">
-          <img src="icon.svg" alt="" width="32" height="32" />
-          <span>SafeScribe</span>
+    <!-- ============================ App ============================ -->
+    <section id="screen-app" class="screen app" hidden>
+      <aside id="sidebar" class="sidebar" aria-label="Navigation">
+        <div class="side-top">
+          <div class="brand"><img src="icon.svg" alt="" width="26" height="26" /><span>SafeScribe</span></div>
+          <button type="button" class="icon-btn only-mobile" data-close-sidebar aria-label="Close menu"><svg><use href="#i-x"/></svg></button>
         </div>
-        <div class="header-actions">
-          <button type="button" id="btn-new-note" class="btn primary small">New note</button>
-          <button type="button" id="btn-lock" class="btn ghost small">Lock</button>
-          <button type="button" id="btn-signout" class="btn ghost small">Sign out</button>
+        <button type="button" id="btn-new-side" class="btn primary wide new-btn"><svg><use href="#i-plus"/></svg> New note <kbd class="only-desktop">Alt N</kbd></button>
+
+        <nav class="side-nav">
+          <button type="button" class="nav-item" data-filter="all"><svg><use href="#i-notes"/></svg><span>All notes</span><em data-count="all"></em></button>
+          <button type="button" class="nav-item" data-filter="inbox"><svg><use href="#i-inbox"/></svg><span>Inbox</span><em data-count="inbox"></em></button>
+          <button type="button" class="nav-item" data-filter="pinned"><svg><use href="#i-pin"/></svg><span>Pinned</span><em data-count="pinned"></em></button>
+        </nav>
+
+        <div class="side-section">
+          <div class="side-heading"><span>Groups</span><button type="button" id="btn-add-group" class="icon-btn tiny" aria-label="New group" title="New group"><svg><use href="#i-plus"/></svg></button></div>
+          <div id="group-list" class="side-nav"></div>
         </div>
-      </header>
 
-      <div class="app-layout">
-        <aside class="note-list-pane">
-          <div class="pane-heading">
-            <h2>Your notes</h2>
-            <span id="note-count" class="muted">0</span>
+        <div class="side-section" id="tags-section" hidden>
+          <div class="side-heading"><span>Tags</span></div>
+          <div id="tag-list" class="tag-cloud"></div>
+        </div>
+
+        <nav class="side-nav">
+          <button type="button" class="nav-item" data-filter="trash"><svg><use href="#i-trash"/></svg><span>Trash</span><em data-count="trash"></em></button>
+        </nav>
+
+        <div class="side-footer">
+          <div class="side-tools">
+            <button type="button" id="btn-theme" class="icon-btn" title="Light / dark theme" aria-label="Toggle theme"><svg><use href="#i-moon"/></svg></button>
+            <button type="button" id="btn-export" class="icon-btn" title="Download backup" aria-label="Download backup"><svg><use href="#i-download"/></svg></button>
+            <button type="button" id="btn-import" class="icon-btn" title="Import backup" aria-label="Import backup"><svg><use href="#i-upload"/></svg></button>
+            <button type="button" id="btn-lock" class="icon-btn" title="Lock vault" aria-label="Lock vault"><svg><use href="#i-lock"/></svg></button>
+            <button type="button" id="btn-signout" class="icon-btn" title="Sign out" aria-label="Sign out"><svg><use href="#i-logout"/></svg></button>
           </div>
-          <p id="list-status" class="muted list-status"></p>
-          <ul id="note-list" class="note-list"></ul>
-        </aside>
+          <div class="side-user"><img id="side-avatar" referrerpolicy="no-referrer" alt="" width="22" height="22" /><span id="side-email"></span></div>
+        </div>
+      </aside>
+      <div id="scrim" class="scrim" data-close-sidebar hidden></div>
 
-        <main class="editor-pane">
-          <div id="editor-empty" class="empty-state">
-            <h2>No note selected</h2>
-            <p>Pick a note from the list or create a new one. Titles and bodies are encrypted before they are saved.</p>
+      <section class="browse" aria-label="Notes">
+        <header class="browse-head">
+          <button type="button" class="icon-btn only-mobile" data-open-sidebar aria-label="Open menu"><svg><use href="#i-menu"/></svg></button>
+          <h2 id="browse-title">All notes</h2>
+          <span id="note-count" class="count-pill">0</span>
+          <div class="view-toggle" role="group" aria-label="View">
+            <button type="button" class="icon-btn" data-view="list" title="List view" aria-label="List view"><svg><use href="#i-list"/></svg></button>
+            <button type="button" class="icon-btn" data-view="grid" title="Grid view" aria-label="Grid view"><svg><use href="#i-grid"/></svg></button>
           </div>
+        </header>
+        <label class="search">
+          <svg><use href="#i-search"/></svg>
+          <input id="search" type="search" placeholder="Search notes" autocomplete="off" />
+          <kbd class="only-desktop">Ctrl K</kbd>
+        </label>
+        <div id="trash-bar" class="trash-bar" hidden>
+          <span>Notes in Trash are deleted for good after 30 days.</span>
+          <button type="button" id="btn-empty-trash" class="btn-link danger-text">Empty trash</button>
+        </div>
+        <p id="list-status" class="list-status muted"></p>
+        <div id="note-list" class="note-list" role="list"></div>
+      </section>
 
-          <form id="editor" hidden>
-            <input id="note-title" type="text" maxlength="200" placeholder="Title" autocomplete="off" />
-            <textarea id="note-body" placeholder="Write privately…" rows="12"></textarea>
-            <div class="editor-bar">
-              <span id="save-status" class="muted"></span>
-              <div class="editor-bar-actions">
-                <button type="submit" class="btn primary small">Save</button>
-                <button type="button" id="btn-delete" class="btn danger small">Delete</button>
-              </div>
+      <main class="editor-pane" aria-label="Editor">
+        <div id="editor-empty" class="empty-state">
+          <img src="icon.svg" alt="" width="56" height="56" />
+          <h2>Nothing open</h2>
+          <p>Pick a note, or press <kbd>Alt N</kbd> to start a new one.</p>
+        </div>
+
+        <div id="editor-wrap" class="editor-wrap" hidden>
+          <div class="editor-bar">
+            <button type="button" id="btn-back" class="icon-btn" aria-label="Back to notes"><svg><use href="#i-back"/></svg></button>
+            <label class="group-select" title="Group">
+              <svg><use href="#i-folder"/></svg>
+              <select id="note-group" aria-label="Group"></select>
+            </label>
+            <span id="save-status" class="save-status"></span>
+            <div class="bar-right">
+              <button type="button" id="btn-pin" class="icon-btn" aria-pressed="false" title="Pin" aria-label="Pin note"><svg><use href="#i-pin"/></svg></button>
+              <button type="button" id="btn-restore" class="icon-btn" title="Restore" aria-label="Restore note" hidden><svg><use href="#i-restore"/></svg></button>
+              <button type="button" id="btn-trash" class="icon-btn" title="Move to Trash" aria-label="Move to Trash"><svg><use href="#i-trash"/></svg></button>
             </div>
-          </form>
-        </main>
-      </div>
+          </div>
+
+          <div id="conflict-banner" class="banner warning conflict" hidden>
+            <span>This note was changed on another device.</span>
+            <button type="button" id="btn-take-theirs" class="btn small">Load their version</button>
+            <button type="button" id="btn-keep-mine" class="btn small ghost">Keep mine</button>
+          </div>
+          <div id="trashed-banner" class="banner" hidden>
+            <span>This note is in Trash.</span>
+            <button type="button" id="btn-restore-2" class="btn small">Restore</button>
+            <button type="button" id="btn-delete-forever" class="btn small danger">Delete forever</button>
+          </div>
+
+          <div class="doc">
+            <textarea id="note-title" class="note-title" rows="1" maxlength="300" placeholder="Untitled"></textarea>
+            <div class="tags-row">
+              <svg><use href="#i-tag"/></svg>
+              <div id="tag-chips" class="tag-chips"></div>
+              <input id="tag-input" type="text" placeholder="Add tag" autocomplete="off" enterkeyhint="done" />
+            </div>
+            <div id="editorjs" class="editorjs"></div>
+            <div class="doc-foot muted"><span id="word-count"></span><span id="updated-at"></span></div>
+          </div>
+        </div>
+      </main>
+
+      <nav class="bottom-bar only-mobile" aria-label="Quick actions">
+        <button type="button" class="icon-btn" data-open-sidebar aria-label="Menu"><svg><use href="#i-menu"/></svg></button>
+        <button type="button" id="btn-mobile-search" class="icon-btn" aria-label="Search"><svg><use href="#i-search"/></svg></button>
+        <button type="button" id="btn-fab" class="fab" aria-label="New note"><svg><use href="#i-plus"/></svg></button>
+        <button type="button" id="btn-mobile-view" class="icon-btn" aria-label="Switch list or grid"><svg><use href="#i-grid"/></svg></button>
+        <button type="button" id="btn-mobile-lock" class="icon-btn" aria-label="Lock"><svg><use href="#i-lock"/></svg></button>
+      </nav>
     </section>
 
+    <!-- Group editor -->
+    <dialog id="group-dialog" class="dialog">
+      <form method="dialog" id="group-form">
+        <h3 id="group-dialog-title">New group</h3>
+        <div class="group-name-row">
+          <input id="group-emoji" class="emoji-input" maxlength="4" aria-label="Emoji" placeholder="📁" />
+          <input id="group-name" maxlength="40" placeholder="Group name, e.g. Projects" required />
+        </div>
+        <div id="group-colors" class="color-row" role="radiogroup" aria-label="Colour"></div>
+        <div class="dialog-actions">
+          <button type="button" id="btn-group-delete" class="btn small danger" hidden>Delete group</button>
+          <span class="spacer"></span>
+          <button type="button" id="btn-group-cancel" class="btn small ghost">Cancel</button>
+          <button type="submit" class="btn small primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Generic confirm -->
+    <dialog id="confirm-dialog" class="dialog">
+      <form method="dialog">
+        <h3 id="confirm-title"></h3>
+        <p id="confirm-text" class="muted"></p>
+        <div class="dialog-actions">
+          <span class="spacer"></span>
+          <button value="cancel" class="btn small ghost">Cancel</button>
+          <button value="ok" id="confirm-ok" class="btn small primary">OK</button>
+        </div>
+      </form>
+    </dialog>
+
+    <input id="import-file" type="file" accept="application/json,.json" hidden />
     <div id="toast" class="toast" hidden role="status"></div>
 
-    <!-- CryptoJS AES (client-side encryption) -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js"></script>
     <!-- Firebase compat SDKs (Auth + Firestore) -->
     <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore-compat.js"></script>
+    <!-- Editor.js (vendored, see vendor/LICENSES.md) -->
+    <script src="vendor/editorjs.umd.js"></script>
+    <script src="vendor/header.umd.js"></script>
+    <script src="vendor/editorjs-list.umd.js"></script>
+    <script src="crypto.js"></script>
+    <script src="blocks.js"></script>
     <script src="firebase.js"></script>
     <script src="app.js"></script>
   </body>
