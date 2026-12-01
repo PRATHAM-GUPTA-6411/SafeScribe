@@ -1,19 +1,16 @@
 {
   "name": "SafeScribe",
   "short_name": "SafeScribe",
-  "description": "Client-side encrypted notes synced with your Google account. The host cannot read your notes.",
+  "description": "Private notes encrypted on your device, synced across your devices.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait-primary",
-  "background_color": "#0f1419",
-  "theme_color": "#0f1419",
+  "background_color": "#111418",
+  "theme_color": "#111418",
   "icons": [
-    {
-      "src": "icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
-    }
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    { "name": "New note", "url": "./?new=1" }
   ]
 }

@@ -1,31 +1,17 @@
 /**
- * firebase.js — SafeScribe Firebase Auth + Firestore helpers
+ * firebase.js — SafeScribe storage layer (Firebase Auth + Firestore)
  *
- * ============================================================================
- * PRIVACY / ZERO-KNOWLEDGE (read this if you host or maintain this app)
- * ============================================================================
- * The person who created or hosts this app CANNOT read user notes.
+ * PRIVACY: everything written here is already encrypted by crypto.js.
+ * Firestore only ever sees: random IVs, AES-GCM ciphertext, a revision
+ * number, a random device id and server timestamps.
  *
- * Why:
- * 1. Notes are encrypted in the browser with CryptoJS AES *before* any
- *    Firestore write. The database only stores ciphertext strings.
- * 2. The vault password never leaves the device. It is not sent to Firebase,
- *    not stored in Firestore, and not included in these config values.
- * 3. Firebase Authentication only identifies *whose* encrypted blobs belong
- *    to which Google account. It does not unlock those blobs.
- * 4. Opening firebase.js, Hosting files, or the Firestore console shows
- *    ciphertext (e.g. "U2FsdGVkX1...") — not titles or body text.
- *
- * If you are the developer: you still cannot decrypt a user's notes without
- * their vault password. Do not add logging of plaintext or passwords.
- * ============================================================================
+ * Layout (Release 1):
+ *   users/{uid}/meta/vault        { v, salt, iterations, check:{iv,ct} }  (salt is not secret)
+ *   users/{uid}/meta/settings     { iv, ct }   encrypted { groups }
+ *   users/{uid}/notes_v2/{noteId} { iv, ct, rev, device, updatedAt }
+ *   users/{uid}/notes/{noteId}    old CryptoJS notes — read once for migration, never modified
  */
 
-// ---------------------------------------------------------------------------
-// 1. Firebase project config
-//    Replace the placeholder strings with values from Firebase Console:
-//    Project settings → Your apps → SDK setup and configuration
-// ---------------------------------------------------------------------------
 const firebaseConfig = {
   apiKey: "AIzaSyAxLl-z0vSSdHF4PL4KLIudd5Q46iynItM",
   authDomain: "safescribe-274bb.firebaseapp.com",
@@ -36,85 +22,100 @@ const firebaseConfig = {
   measurementId: "G-9YT8Z103LE"
 };
 
-let auth = null;
-let db = null;
-let googleProvider = null;
+(function () {
+  "use strict";
 
-function isFirebaseConfigured() {
-  return firebaseConfig.apiKey !== "YOUR_API_KEY" && firebaseConfig.projectId !== "YOUR_PROJECT_ID";
-}
+  let auth = null;
+  let db = null;
+  let provider = null;
 
-function initFirebase() {
-  if (!isFirebaseConfigured()) {
-    return false;
+  function init() {
+    if (!window.firebase) return false;
+    if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+    auth = firebase.auth();
+    db = firebase.firestore();
+    // Offline support: keeps a local copy of the (encrypted) documents so the
+    // app opens and saves without a network; changes sync when back online.
+    db.enablePersistence({ synchronizeTabs: true }).catch(() => {
+      /* not supported in this browser (e.g. private mode); app still works online */
+    });
+    provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    return true;
   }
-  if (!firebase.apps.length) {
-    firebase.initializeApp(firebaseConfig);
-  }
-  auth = firebase.auth();
-  db = firebase.firestore();
-  googleProvider = new firebase.auth.GoogleAuthProvider();
-  googleProvider.setCustomParameters({ prompt: "select_account" });
-  return true;
-}
 
-function notesCollection(uid) {
-  // Path: users/{googleUid}/notes/{noteId}
-  // Each document is expected to contain `ciphertext` only (plus timestamps).
-  return db.collection("users").doc(uid).collection("notes");
-}
+  const userDoc = (uid) => db.collection("users").doc(uid);
+  const notesCol = (uid) => userDoc(uid).collection("notes_v2");
+  const metaDoc = (uid, id) => userDoc(uid).collection("meta").doc(id);
+  const legacyCol = (uid) => userDoc(uid).collection("notes");
+  const now = () => firebase.firestore.FieldValue.serverTimestamp();
 
-function signInWithGoogle() {
-  return auth.signInWithPopup(googleProvider).catch((error) => {
-    if (error.code === "auth/popup-blocked" || error.code === "auth/cancelled-popup-request") {
-      return auth.signInWithRedirect(googleProvider);
+  async function deleteAll(query) {
+    const snap = await query.get();
+    const docs = snap.docs;
+    for (let i = 0; i < docs.length; i += 400) {
+      const batch = db.batch();
+      docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+      await batch.commit();
     }
-    throw error;
-  });
-}
+  }
 
-function signOutUser() {
-  return auth.signOut();
-}
+  window.SSStore = {
+    init,
 
-function onAuthReady(callback) {
-  return auth.onAuthStateChanged(callback);
-}
+    signIn() {
+      return auth.signInWithPopup(provider).catch((error) => {
+        if (error.code === "auth/popup-blocked" || error.code === "auth/cancelled-popup-request") {
+          return auth.signInWithRedirect(provider);
+        }
+        throw error;
+      });
+    },
+    signOut: () => auth.signOut(),
+    onAuth: (cb) => auth.onAuthStateChanged(cb),
 
-/**
- * CREATE — writes ciphertext only. Never pass plaintext into this function.
- */
-function createEncryptedNote(uid, ciphertext) {
-  const now = firebase.firestore.FieldValue.serverTimestamp();
-  return notesCollection(uid).add({
-    ciphertext,
-    createdAt: now,
-    updatedAt: now
-  });
-}
+    async getMeta(uid, id) {
+      const snap = await metaDoc(uid, id).get();
+      return snap.exists ? snap.data() : null;
+    },
+    setMeta: (uid, id, data) => metaDoc(uid, id).set(data),
 
-/**
- * READ — returns documents as stored (ciphertext + metadata). Decryption
- * happens later in app.js, only after the user enters the vault password.
- */
-function listEncryptedNotes(uid) {
-  return notesCollection(uid).orderBy("updatedAt", "desc").get();
-}
+    watchMeta(uid, id, cb) {
+      return metaDoc(uid, id).onSnapshot((snap) => cb(snap.exists ? snap.data() : null), () => {});
+    },
 
-/**
- * UPDATE — replaces the ciphertext blob. The previous plaintext is gone
- * from the client; the server never had it.
- */
-function updateEncryptedNote(uid, noteId, ciphertext) {
-  return notesCollection(uid).doc(noteId).update({
-    ciphertext,
-    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-  });
-}
+    newNoteId: (uid) => notesCol(uid).doc().id,
 
-/**
- * DELETE — removes the encrypted document for this user only (see firestore.rules).
- */
-function deleteEncryptedNote(uid, noteId) {
-  return notesCollection(uid).doc(noteId).delete();
-}
+    putNote(uid, id, box, rev, device) {
+      return notesCol(uid).doc(id).set({ iv: box.iv, ct: box.ct, rev, device, updatedAt: now() });
+    },
+    deleteNote: (uid, id) => notesCol(uid).doc(id).delete(),
+
+    /** Live updates. cb receives [{ type: "added"|"modified"|"removed", id, data }] */
+    watchNotes(uid, cb, onError) {
+      return notesCol(uid).onSnapshot(
+        { includeMetadataChanges: false },
+        (snap) => cb(snap.docChanges().map((c) => ({ type: c.type, id: c.doc.id, data: c.doc.data() }))),
+        onError
+      );
+    },
+
+    async listLegacyNotes(uid) {
+      const snap = await legacyCol(uid).get();
+      return snap.docs.map((d) => {
+        const data = d.data();
+        const ts = (data.updatedAt && data.updatedAt.toMillis && data.updatedAt.toMillis()) || Date.now();
+        const created = (data.createdAt && data.createdAt.toMillis && data.createdAt.toMillis()) || ts;
+        return { id: d.id, ciphertext: data.ciphertext, updatedAt: ts, createdAt: created };
+      });
+    },
+
+    /** Forgot-password reset: wipes new notes, settings, vault and old notes. */
+    async wipeVault(uid) {
+      await deleteAll(notesCol(uid));
+      await deleteAll(legacyCol(uid));
+      await metaDoc(uid, "settings").delete();
+      await metaDoc(uid, "vault").delete();
+    }
+  };
+})();
