@@ -46,6 +46,13 @@
       <symbol id="i-pen" viewBox="0 0 24 24"><path d="m14 4 6 6-10 10H4v-6z"/></symbol>
       <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
       <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m7 21-4-4 11-11 7 7-8 8z"/><path d="M7 21h14M9.5 10.5l7 7"/></symbol>
+      <symbol id="i-line" viewBox="0 0 24 24"><path d="M5 19 19 5"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M10 5h9v9"/></symbol>
+      <symbol id="i-rect" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/></symbol>
+      <symbol id="i-ellipse" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8.5" ry="6.5"/></symbol>
+      <symbol id="i-triangle" viewBox="0 0 24 24"><path d="M12 5 20 19H4z"/></symbol>
+      <symbol id="i-fingerprint" viewBox="0 0 24 24"><path d="M7 11a5 5 0 0 1 10 0v1a14 14 0 0 1-1.5 6.5M12 11v2a12 12 0 0 1-2.5 7.5M4.5 15A18 18 0 0 0 5 11a7 7 0 0 1 12-4.9M19.8 14a17 17 0 0 0 .2-3M9.5 11a2.5 2.5 0 0 1 5 0v1.5a10 10 0 0 1-.5 3"/></symbol>
+      <symbol id="i-select" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
     </svg>
 
@@ -80,6 +87,8 @@
         </div>
         <h2 id="unlock-heading">Unlock your vault</h2>
         <p id="unlock-lede" class="lede">This is not your Google password. It encrypts notes on this device and is never sent anywhere.</p>
+        <button type="button" id="btn-bio" class="btn primary wide bio-btn" hidden><svg><use href="#i-fingerprint"/></svg> Unlock with fingerprint</button>
+        <p id="bio-or" class="or-line" hidden><span>or use your vault password</span></p>
         <form id="form-unlock">
           <label for="vault-password">Vault password</label>
           <div class="password-field">
@@ -142,6 +151,7 @@
             <button type="button" id="btn-theme" class="icon-btn" title="Light / dark theme" aria-label="Toggle theme"><svg><use href="#i-moon"/></svg></button>
             <button type="button" id="btn-export" class="icon-btn" title="Download backup" aria-label="Download backup"><svg><use href="#i-download"/></svg></button>
             <button type="button" id="btn-import" class="icon-btn" title="Import backup" aria-label="Import backup"><svg><use href="#i-upload"/></svg></button>
+            <button type="button" id="btn-bio-setup" class="icon-btn" title="Fingerprint unlock" aria-label="Fingerprint unlock" hidden><svg><use href="#i-fingerprint"/></svg></button>
             <button type="button" id="btn-lock" class="icon-btn" title="Lock vault" aria-label="Lock vault"><svg><use href="#i-lock"/></svg></button>
             <button type="button" id="btn-signout" class="icon-btn" title="Sign out" aria-label="Sign out"><svg><use href="#i-logout"/></svg></button>
           </div>
@@ -155,6 +165,7 @@
           <button type="button" class="icon-btn only-mobile" data-open-sidebar aria-label="Open menu"><svg><use href="#i-menu"/></svg></button>
           <h2 id="browse-title">All notes</h2>
           <span id="note-count" class="count-pill">0</span>
+          <button type="button" id="btn-select" class="icon-btn" title="Select notes (move to a group, pin, trash)" aria-label="Select notes" aria-pressed="false"><svg><use href="#i-select"/></svg></button>
           <div class="view-toggle" role="group" aria-label="View">
             <button type="button" class="icon-btn" data-view="list" title="List view" aria-label="List view"><svg><use href="#i-list"/></svg></button>
             <button type="button" class="icon-btn" data-view="grid" title="Grid view" aria-label="Grid view"><svg><use href="#i-grid"/></svg></button>
@@ -171,6 +182,16 @@
         </div>
         <p id="list-status" class="list-status muted"></p>
         <div id="note-list" class="note-list" role="list"></div>
+        <div id="bulk-bar" class="bulk-bar" hidden>
+          <span id="bulk-count" class="bulk-count">0 selected</span>
+          <label class="group-select bulk-move" title="Move to group">
+            <svg><use href="#i-folder"/></svg>
+            <select id="bulk-group" aria-label="Move selected notes to group"></select>
+          </label>
+          <button type="button" id="bulk-pin" class="icon-btn" title="Pin / unpin" aria-label="Pin or unpin selected"><svg><use href="#i-pin"/></svg></button>
+          <button type="button" id="bulk-trash" class="icon-btn" title="Move to Trash" aria-label="Move selected to Trash"><svg><use href="#i-trash"/></svg></button>
+          <button type="button" id="bulk-done" class="btn small">Done</button>
+        </div>
       </section>
 
       <main class="editor-pane" aria-label="Editor">
@@ -276,15 +297,23 @@
         <div class="draw-tools">
           <div id="draw-colors" class="draw-group"></div>
           <div id="draw-sizes" class="draw-group"></div>
+          <div class="draw-group" role="radiogroup" aria-label="Tool">
+            <button type="button" class="icon-btn" data-draw-tool="pen" title="Pen (hold at the end of a stroke to snap to a shape)" aria-label="Pen"><svg><use href="#i-pen"/></svg></button>
+            <button type="button" class="icon-btn" data-draw-tool="line" title="Line" aria-label="Line"><svg><use href="#i-line"/></svg></button>
+            <button type="button" class="icon-btn" data-draw-tool="arrow" title="Arrow" aria-label="Arrow"><svg><use href="#i-arrow"/></svg></button>
+            <button type="button" class="icon-btn" data-draw-tool="rect" title="Rectangle (Shift for square)" aria-label="Rectangle"><svg><use href="#i-rect"/></svg></button>
+            <button type="button" class="icon-btn" data-draw-tool="ellipse" title="Ellipse (Shift for circle)" aria-label="Ellipse"><svg><use href="#i-ellipse"/></svg></button>
+            <button type="button" class="icon-btn" data-draw-tool="triangle" title="Triangle" aria-label="Triangle"><svg><use href="#i-triangle"/></svg></button>
+            <button type="button" class="icon-btn" data-draw-tool="eraser" title="Eraser" aria-label="Eraser"><svg><use href="#i-eraser"/></svg></button>
+          </div>
           <div class="draw-group">
-            <button type="button" class="icon-btn" data-draw-action="eraser" title="Eraser" aria-label="Eraser"><svg><use href="#i-eraser"/></svg></button>
             <button type="button" class="icon-btn" data-draw-action="undo" title="Undo (Ctrl Z)" aria-label="Undo"><svg><use href="#i-undo"/></svg></button>
             <button type="button" class="icon-btn" data-draw-action="clear" title="Clear" aria-label="Clear"><svg><use href="#i-trash"/></svg></button>
           </div>
         </div>
         <button type="button" class="btn small primary" data-draw-action="done">Done</button>
       </div>
-      <div class="draw-stage"><canvas id="draw-canvas"></canvas></div>
+      <div class="draw-stage"><canvas id="draw-canvas"></canvas><div id="draw-hint" class="draw-hint" aria-live="polite"></div></div>
     </dialog>
 
     <!-- Templates -->
@@ -316,6 +345,7 @@
     <script src="drawing.js"></script>
     <script src="tools.js"></script>
     <script src="crypto.js"></script>
+    <script src="bio.js"></script>
     <script src="blocks.js"></script>
     <script src="firebase.js"></script>
     <script src="app.js"></script>

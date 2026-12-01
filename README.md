@@ -12,6 +12,9 @@ Live app: `https://pratham-gupta-6411.github.io/SafeScribe/`
 - **Share & export** (⋯ menu on a note): share through your phone's share sheet, export as PDF, Markdown or text, duplicate
 - **Templates**: to-do list, daily plan, meeting notes, project, study notes, plus your own ("Save as template")
 - **Share into SafeScribe** (Android, installed app): share text or a link from any app → pick SafeScribe → it lands in Inbox
+- **Shapes**: line, arrow, rectangle, ellipse and triangle tools — or draw roughly with the pen and **hold still at the end** to snap it into a perfect line, circle, ellipse, rectangle or triangle
+- **Organise many notes at once**: the select button (or long-press / right-click a note) → pick notes → Move to group, Pin or Trash. On a PC you can also drag notes onto a group in the sidebar
+- **Fingerprint unlock** (per device): after unlocking with your password, SafeScribe offers to use your fingerprint / face / screen lock next time. Your password is kept only on that device, encrypted with a key that your passkey releases after the fingerprint check (WebAuthn PRF; supported by Google Password Manager passkeys on Android). Turn it off any time from the fingerprint button in the menu
 - **Organise**: Inbox, Pinned, coloured groups with emoji (Projects, Studies…), tags, 30-day Trash
 - **Find**: instant search across titles, text and tags with highlights (`Ctrl K`)
 - **Views**: list or grid, dark or light theme
@@ -67,7 +70,8 @@ python -m http.server 8080
 | `crypto.js` | Web Crypto encryption (and reading old CryptoJS notes once) |
 | `blocks.js` | Note content helpers (text ↔ blocks, Markdown/text/PDF export) |
 | `tools.js` | Editor blocks for images and drawings |
-| `drawing.js` | The sketch pad and drawing → SVG |
+| `drawing.js` | The sketch pad, shape tools, snap-to-shape and drawing → SVG |
+| `bio.js` | Fingerprint unlock (passkey + PRF, kept on the device only) |
 | `firebase.js` | Firebase config, sign-in and Firestore reads/writes |
 | `service-worker.js`, `manifest.json` | Offline support and install as an app |
 | `vendor/` | Editor.js and CryptoJS, copied in so no build step is needed (see `vendor/LICENSES.md`) |
