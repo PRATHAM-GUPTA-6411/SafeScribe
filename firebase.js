@@ -9,6 +9,7 @@
  *   users/{uid}/meta/vault        { v, salt, iterations, check:{iv,ct} }  (salt is not secret)
  *   users/{uid}/meta/settings     { iv, ct }   encrypted { groups }
  *   users/{uid}/notes_v2/{noteId} { iv, ct, rev, device, updatedAt }
+ *   users/{uid}/attachments/{id}  { iv, ct, noteId, type, size }  encrypted image bytes (Release 2)
  *   users/{uid}/notes/{noteId}    old CryptoJS notes — read once for migration, never modified
  */
 
@@ -47,6 +48,7 @@ const firebaseConfig = {
   const userDoc = (uid) => db.collection("users").doc(uid);
   const notesCol = (uid) => userDoc(uid).collection("notes_v2");
   const metaDoc = (uid, id) => userDoc(uid).collection("meta").doc(id);
+  const attCol = (uid) => userDoc(uid).collection("attachments");
   const legacyCol = (uid) => userDoc(uid).collection("notes");
   const now = () => firebase.firestore.FieldValue.serverTimestamp();
 
@@ -114,6 +116,19 @@ const firebaseConfig = {
       );
     },
 
+    newAttachmentId: (uid) => attCol(uid).doc().id,
+
+    /** Image bytes, already encrypted. noteId is a random id (not secret) used for cleanup. */
+    putAttachment(uid, id, box, noteId, type) {
+      return attCol(uid).doc(id).set({ iv: box.iv, ct: box.ct, noteId, type, size: box.ct.length, createdAt: now() });
+    },
+    async getAttachment(uid, id) {
+      const ref = attCol(uid).doc(id);
+      const snap = await ref.get().catch(() => ref.get({ source: "cache" }));
+      return snap.exists ? snap.data() : null;
+    },
+    deleteAttachmentsForNote: (uid, noteId) => deleteAll(attCol(uid).where("noteId", "==", noteId)),
+
     async listLegacyNotes(uid) {
       const snap = await legacyCol(uid).get({ source: "server" }).catch(() => legacyCol(uid).get());
       return snap.docs.map((d) => {
@@ -127,6 +142,7 @@ const firebaseConfig = {
     /** Forgot-password reset: wipes new notes, settings, vault and old notes. */
     async wipeVault(uid) {
       await deleteAll(notesCol(uid));
+      await deleteAll(attCol(uid));
       await deleteAll(legacyCol(uid));
       await metaDoc(uid, "settings").delete();
       await metaDoc(uid, "vault").delete();

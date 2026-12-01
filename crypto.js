@@ -64,6 +64,18 @@
     return JSON.parse(dec.decode(plain));
   }
 
+  /** Encrypts raw bytes (images). Returns { iv, ct } (both base64). */
+  async function encryptBytes(key, bytes) {
+    const iv = randomBytes(12);
+    const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, bytes);
+    return { iv: toB64(iv), ct: toB64(ct) };
+  }
+
+  /** Returns a Uint8Array; throws if the key is wrong or the data was modified. */
+  async function decryptBytes(key, box) {
+    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(box.iv) }, key, fromB64(box.ct)));
+  }
+
   /** Creates the public vault record (salt + an encrypted check value). */
   async function createVault(password) {
     const salt = toB64(randomBytes(16));
@@ -116,5 +128,5 @@
     }
   }
 
-  window.SSCrypto = { createVault, openVault, encryptJSON, decryptJSON, loadLegacyLib, legacyDecrypt };
+  window.SSCrypto = { createVault, openVault, encryptJSON, decryptJSON, encryptBytes, decryptBytes, toB64, fromB64, loadLegacyLib, legacyDecrypt };
 })();

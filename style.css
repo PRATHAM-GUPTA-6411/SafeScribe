@@ -426,3 +426,112 @@ h3.ce-header { font-size: 1.15em; }
   .app { grid-template-columns: 220px 290px 1fr; }
   .view-grid { grid-template-columns: 220px 1fr; }
 }
+
+/* ============================================================
+   Release 2: media blocks, drawing pad, menu, templates, print
+   ============================================================ */
+
+.templates-btn { margin: -6px 0 10px; color: var(--muted); }
+.templates-btn span { color: var(--muted); }
+
+/* Note menu */
+.editor-bar { position: relative; }
+.menu {
+  position: absolute; right: 12px; top: calc(100% - 4px); z-index: 15;
+  min-width: 220px; padding: 6px;
+  background: var(--raised); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: var(--shadow);
+}
+.menu button {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  border: 0; background: transparent; padding: 8px 10px; border-radius: 7px; text-align: left; font-size: 14px;
+}
+.menu button svg { color: var(--muted); width: 17px; height: 17px; }
+.menu button:hover { background: var(--hover); }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 4px; }
+
+/* Image & drawing blocks */
+.ss-media { margin: 10px 0; }
+.media-placeholder {
+  display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%;
+  min-height: 96px; padding: 16px;
+  border: 1.5px dashed var(--line-strong); border-radius: 10px; background: transparent;
+  color: var(--muted); font-size: 14px;
+}
+button.media-placeholder:hover { border-color: var(--accent); color: var(--accent); }
+.ss-image figure { margin: 0; }
+.ss-image img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 10px; background: var(--hover); }
+.ss-image img.loading { width: 100%; min-height: 120px; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .5; } }
+.ss-image figcaption { text-align: center; font-size: 13.5px; color: var(--muted); padding: 6px 0 0; outline: none; min-height: 1.4em; }
+.ss-image figcaption:empty::before { content: attr(data-placeholder); color: var(--faint); }
+.drawing-box { position: relative; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); }
+.drawing-box .drawing-svg { display: block; width: 100%; height: auto; }
+.drawing-edit { position: absolute; right: 10px; bottom: 10px; opacity: 0; transition: opacity .15s; }
+.drawing-box:hover .drawing-edit, .drawing-edit:focus-visible { opacity: 1; }
+@media (hover: none) { .drawing-edit { opacity: .9; } }
+
+/* Drawing pad */
+.draw-dialog {
+  width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
+  background: var(--bg); color: var(--text);
+}
+.draw-dialog[open] { display: flex; flex-direction: column; }
+.draw-dialog::backdrop { background: var(--bg); }
+.draw-top {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: calc(10px + var(--safe-top)) 14px 10px; border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.draw-tools { flex: 1; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; }
+.draw-group { display: flex; align-items: center; gap: 6px; }
+.draw-group .swatch { width: 26px; height: 26px; }
+.draw-group .swatch.on { border-color: var(--panel); outline: 2px solid var(--text); }
+.size-btn { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; }
+.size-btn i { display: block; border-radius: 50%; background: var(--text); }
+.size-btn.on, .size-btn:hover { background: var(--hover); }
+.size-btn.on { outline: 1px solid var(--line-strong); }
+.draw-stage { flex: 1; min-height: 0; display: grid; place-items: center; padding: 16px; overflow: hidden; }
+#draw-canvas {
+  background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px;
+  touch-action: none; cursor: crosshair;
+  background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 24px 24px;
+}
+#draw-canvas.erasing { cursor: cell; }
+@media (max-width: 760px) {
+  .draw-top { padding-left: 10px; padding-right: 10px; }
+  .draw-tools { order: 3; flex-basis: 100%; }
+  .draw-top > .btn.primary { margin-left: auto; }
+  .draw-stage { padding: 8px; }
+}
+
+/* Templates */
+.template-list { display: grid; gap: 4px; max-height: 60vh; overflow-y: auto; margin: 0 -6px; }
+.template-row { display: flex; align-items: center; gap: 4px; }
+.template-item {
+  flex: 1; display: flex; align-items: center; gap: 12px;
+  border: 0; background: transparent; padding: 10px; border-radius: 8px; text-align: left; font-weight: 500;
+}
+.template-item:hover { background: var(--hover); }
+.template-icon { font-size: 18px; width: 24px; text-align: center; }
+.template-heading { margin: 10px 10px 2px !important; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); }
+.dialog-input { width: 100%; margin-top: 4px; }
+
+/* Export as PDF */
+.print-root { display: none; }
+@media print {
+  @page { margin: 18mm 16mm; }
+  html, body { height: auto; overflow: visible; background: #fff !important; color: #111 !important; }
+  body > *:not(.print-root) { display: none !important; }
+  .print-root { display: block !important; font: 11.5pt/1.6 "Segoe UI", system-ui, sans-serif; color: #111; }
+  .print-root h1 { font-size: 22pt; margin: 0 0 4pt; letter-spacing: -0.02em; }
+  .print-meta { color: #666; font-size: 9.5pt; margin: 0 0 16pt; padding-bottom: 10pt; border-bottom: 1px solid #ddd; }
+  .print-root h2, .print-root h3, .print-root h4, .print-root h5 { margin: 14pt 0 4pt; break-after: avoid; }
+  .print-root p { margin: 0 0 7pt; }
+  .print-root ul, .print-root ol { margin: 0 0 7pt; padding-left: 18pt; }
+  .print-root ul.checklist { list-style: none; padding-left: 4pt; }
+  .print-root .cb { font-size: 12pt; }
+  .print-root figure { margin: 8pt 0 12pt; break-inside: avoid; text-align: center; }
+  .print-root img { max-width: 100%; max-height: 120mm; border-radius: 4pt; }
+  .print-root figcaption { color: #666; font-size: 9.5pt; margin-top: 4pt; }
+  .print-root figure.drawing svg { width: 100%; height: auto; border: 1px solid #ddd; border-radius: 4pt; }
+  .print-root a { color: #0b6b62; }
+}
