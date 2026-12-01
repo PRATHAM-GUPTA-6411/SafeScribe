@@ -535,3 +535,63 @@ button.media-placeholder:hover { border-color: var(--accent); color: var(--accen
   .print-root figure.drawing svg { width: 100%; height: auto; border: 1px solid #ddd; border-radius: 4pt; }
   .print-root a { color: #0b6b62; }
 }
+
+/* ============================================================
+   Release 3: shapes, select mode, drag to group, fingerprint
+   ============================================================ */
+
+/* Group picker on an open note looks like a button */
+.editor-bar .group-select { border: 1px solid var(--line-strong); padding-left: 10px; }
+.editor-bar .group-select:hover { border-color: var(--accent); }
+
+/* Select mode */
+.sel-check {
+  display: none; place-items: center; flex: none;
+  width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--line-strong);
+  color: transparent; float: left; margin: 1px 10px 0 0;
+}
+.sel-check svg { width: 14px; height: 14px; stroke-width: 2.6; }
+.selecting .sel-check { display: grid; }
+.selecting .note-card.selected { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.selecting .note-card.selected .sel-check { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.view-grid.selecting .sel-check { position: absolute; top: 10px; right: 10px; margin: 0; float: none; }
+.view-grid .note-card { position: relative; }
+.view-grid.selecting .card-top { padding-right: 26px; }
+.bulk-bar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  margin: 0 -14px; padding: 10px 14px calc(10px + var(--safe-bottom));
+  border-top: 1px solid var(--line); background: var(--panel);
+}
+.view-grid .bulk-bar { margin: 0 -22px; padding-left: 22px; padding-right: 22px; }
+.bulk-count { font-size: 13.5px; font-weight: 600; margin-right: auto; }
+.bulk-move { border: 1px solid var(--line-strong); }
+.bulk-bar select:disabled, .bulk-bar .icon-btn:disabled { opacity: .4; }
+.note-card[draggable="true"] { -webkit-user-drag: element; }
+.dragging .side-nav .nav-item[data-filter="all"] { opacity: .4; }
+.drop-target { background: var(--accent-soft) !important; outline: 2px dashed var(--accent); outline-offset: -2px; }
+.drop-target span { color: var(--accent) !important; }
+
+/* Fingerprint */
+.bio-btn { margin-top: 6px; }
+.bio-btn svg { width: 20px; height: 20px; }
+.or-line { display: flex; align-items: center; gap: 10px; color: var(--faint); font-size: 12.5px; margin: 16px 0 0; }
+.or-line::before, .or-line::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+
+/* Drawing: shape tools + hint */
+.draw-group [data-draw-tool].on { color: var(--accent); background: var(--accent-soft); }
+.draw-stage { position: relative; }
+.draw-hint {
+  position: absolute; left: 50%; top: 22px; transform: translate(-50%, -6px);
+  background: var(--text); color: var(--bg); font-size: 13px; font-weight: 600;
+  padding: 6px 12px; border-radius: 999px; opacity: 0; pointer-events: none;
+  transition: opacity .18s, transform .18s; max-width: calc(100% - 40px); text-align: center;
+}
+.draw-hint.show { opacity: 1; transform: translate(-50%, 0); }
+
+@media (max-width: 760px) {
+  .bulk-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; margin: 0; }
+  .selecting .bottom-bar { display: none !important; }
+  .bulk-move select { max-width: 110px; }
+  .draw-group { flex-wrap: wrap; justify-content: center; }
+  .draw-group .icon-btn { width: 32px; height: 32px; }
+}

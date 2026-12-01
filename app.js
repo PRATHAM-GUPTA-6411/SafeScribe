@@ -35,7 +35,10 @@
   let saveChain = Promise.resolve();
   let snapChain = Promise.resolve();
   let pendingRemote = null;
-  let forceSave = false; // "Keep mine" must re-send even if nothing new was typed
+  let forceSave = false;
+  let selecting = false;
+  const selected = new Set();
+  let bioAutoTried = false; // "Keep mine" must re-send even if nothing new was typed
   let unsubs = [];
   let editor = null;
   let rendering = false;
@@ -329,6 +332,7 @@
     $("vault-confirm").required = mode === "create" || mode === "reset";
     $("vault-password").autocomplete = mode === "unlock" || mode === "migrate" ? "current-password" : "new-password";
     $("reset-copy").hidden = mode !== "reset";
+    if (mode !== "unlock") { $("btn-bio").hidden = true; $("bio-or").hidden = true; $("btn-unlock-submit").classList.add("primary"); }
     $("btn-forgot").hidden = !(mode === "unlock" || mode === "migrate");
     if (mode === "error") $("btn-forgot").hidden = true;
     $("btn-cancel-reset").hidden = mode !== "reset";
@@ -353,6 +357,11 @@
         setUnlockMode(legacy.length ? "migrate" : "create");
       }
       setProgress("");
+      await refreshBioButton();
+      if (!bioAutoTried && !$("btn-bio").hidden && document.visibilityState === "visible") {
+        bioAutoTried = true;
+        bioUnlock();
+      }
     } catch (err) {
       console.error("Vault check failed", err);
       setProgress("");
@@ -390,12 +399,12 @@
     }
   }
 
-  async function submitUnlock(event) {
-    event.preventDefault();
+  async function submitUnlock(event, bioPassword) {
+    if (event) event.preventDefault();
     const err = $("unlock-error");
     showError(err, "");
     if (unlockMode === "error" || (unlockMode === "unlock" && !vaultRecord)) return prepareUnlock();
-    const password = $("vault-password").value;
+    const password = bioPassword || $("vault-password").value;
     if (password.length < 8) return showError(err, "Use at least 8 characters.");
     const btn = $("btn-unlock-submit");
     btn.disabled = true;
@@ -407,6 +416,7 @@
           if (!sure) return;
           setProgress("Deleting old encrypted notes…");
           await S.wipeVault(user.uid);
+          await window.SSBio.remove(user.uid).catch(() => {});
         }
         setProgress("Creating your vault…");
         const v = await C.createVault(password);
@@ -432,6 +442,11 @@
       } else {
         setProgress("Unlocking…");
         const k = await C.openVault(password, vaultRecord);
+        if (!k && bioPassword) {
+          await window.SSBio.remove(user.uid).catch(() => {});
+          refreshBioButton();
+          return showError(err, "Your vault password has changed, so fingerprint unlock was turned off. Enter your password, then turn it on again.");
+        }
         if (!k) return showError(err, "Wrong vault password.");
         key = k;
         if (vaultRecord.migrated === false) {
@@ -444,6 +459,7 @@
       $("vault-password").value = "";
       $("vault-confirm").value = "";
       await enterApp();
+      if (!bioPassword) offerBio(password);
     } catch (e) {
       key = null;
       showError(err, friendlyError(e));
@@ -451,6 +467,78 @@
       setProgress("");
       btn.disabled = false;
     }
+  }
+
+  // ----- Fingerprint unlock ---------------------------------------------------------
+
+  async function refreshBioButton() {
+    const show = unlockMode === "unlock" && !!user && (await window.SSBio.has(user.uid));
+    $("btn-bio").hidden = !show;
+    $("bio-or").hidden = !show;
+    $("btn-unlock-submit").classList.toggle("primary", !show);
+  }
+
+  async function bioUnlock() {
+    const err = $("unlock-error");
+    showError(err, "");
+    $("btn-bio").disabled = true;
+    try {
+      setProgress("Waiting for your fingerprint…");
+      const pw = await window.SSBio.unlock(user.uid);
+      setProgress("");
+      await submitUnlock(null, pw);
+    } catch (e) {
+      setProgress("");
+      if (e && (e.name === "NotAllowedError" || e.name === "AbortError")) return; // cancelled
+      showError(err, friendlyError(e));
+    } finally {
+      $("btn-bio").disabled = false;
+    }
+  }
+
+  async function enrollBio(password) {
+    try {
+      const mode = await window.SSBio.enroll(user.uid, user.email, password);
+      toast(mode === "prf" ? "Fingerprint unlock is on for this device" : "Fingerprint unlock is on (this device's passkey doesn't support the strongest mode)");
+    } catch (e) {
+      if (e && (e.name === "NotAllowedError" || e.name === "AbortError")) toast("Fingerprint setup cancelled");
+      else toast(friendlyError(e));
+    }
+    refreshBioSetup();
+  }
+
+  async function offerBio(password) {
+    if (!user || !(await window.SSBio.available()) || (await window.SSBio.has(user.uid))) return;
+    const flag = "ss-bio-asked-" + user.uid;
+    if (loadPref(flag, false)) return;
+    savePref(flag, true);
+    const choice = await ask("Unlock with your fingerprint?",
+      "Skip typing your vault password on this device. Your password is stored only on this device, locked by your fingerprint. You can turn this off from the fingerprint button in the menu.",
+      [{ label: "Not now", value: "cancel", kind: "ghost" }, { label: "Turn on", value: "ok", kind: "primary" }]);
+    if (choice === "ok") await enrollBio(password);
+  }
+
+  async function refreshBioSetup() {
+    const b = $("btn-bio-setup");
+    if (!user || !(await window.SSBio.available())) { b.hidden = true; return; }
+    const on = await window.SSBio.has(user.uid);
+    b.hidden = false;
+    b.classList.toggle("on", on);
+    b.title = on ? "Fingerprint unlock is on (tap to turn off)" : "Turn on fingerprint unlock";
+  }
+
+  async function toggleBioSetup() {
+    if (await window.SSBio.has(user.uid)) {
+      if ((await ask("Turn off fingerprint unlock?", "You'll type your vault password on this device again. (The SafeScribe passkey stays in your password manager; you can delete it there.)",
+        [{ label: "Cancel", value: "cancel", kind: "ghost" }, { label: "Turn off", value: "ok", kind: "danger" }])) !== "ok") return;
+      await window.SSBio.remove(user.uid);
+      toast("Fingerprint unlock turned off");
+      return refreshBioSetup();
+    }
+    const pw = await askText("Turn on fingerprint unlock", "Vault password", "", "password");
+    if (!pw) return;
+    if (!(await C.openVault(pw, vaultRecord))) return toast("Wrong vault password.");
+    await enrollBio(pw);
   }
 
   // ----- Entering / leaving the app ------------------------------------------------
@@ -476,6 +564,9 @@
     }, (err) => toast(friendlyError(err))));
     unsubs.push(S.watchMeta(user.uid, "settings", (data) => applySettingsDoc(data)));
     closeEditor(false);
+    setSelecting(false);
+    refreshBioSetup();
+    bioAutoTried = true; // only prompt automatically when the app is first opened, not after locking
     lastActivity = Date.now();
   }
 
@@ -493,7 +584,10 @@
     if (editor) { try { rendering = true; editor.clear(); } catch (e) { /* ignore */ } }
     $("note-list").innerHTML = "";
     $("note-title").value = "";
-    app.classList.remove("is-editing", "sidebar-open");
+    selecting = false;
+    selected.clear();
+    $("bulk-bar").hidden = true;
+    app.classList.remove("is-editing", "sidebar-open", "selecting");
     if (user) {
       fillUnlockProfile(user);
       await prepareUnlock();
@@ -641,8 +735,11 @@
     items.forEach((n) => {
       const card = document.createElement("button");
       card.type = "button";
-      card.className = "note-card" + (n.id === openId ? " active" : "");
+      card.className = "note-card" + (n.id === openId && !selecting ? " active" : "") + (selected.has(n.id) ? " selected" : "");
       card.dataset.id = n.id;
+      card.draggable = !n.trashedAt;
+      card.insertAdjacentHTML("afterbegin", '<span class="sel-check" aria-hidden="true"><svg><use href="#i-check"/></svg></span>');
+      if (selecting) card.setAttribute("aria-pressed", String(selected.has(n.id)));
       card.setAttribute("role", "listitem");
 
       const top = document.createElement("div");
@@ -790,6 +887,7 @@
   }
 
   function setFilter(f) {
+    if (selecting) { selecting = false; selected.clear(); app.classList.remove("selecting"); $("bulk-bar").hidden = true; $("btn-select").classList.remove("on"); }
     filter = f;
     savePref("ss-filter", f);
     if (query) { query = ""; $("search").value = ""; }
@@ -1068,6 +1166,108 @@
     renderList();
   }
 
+  // ----- Select mode, bulk actions, drag & drop ----------------------------------
+
+  function setSelecting(on, firstId) {
+    selecting = !!on;
+    selected.clear();
+    if (firstId) selected.add(firstId);
+    app.classList.toggle("selecting", selecting);
+    $("bulk-bar").hidden = !selecting;
+    $("btn-select").classList.toggle("on", selecting);
+    $("btn-select").setAttribute("aria-pressed", String(selecting));
+    if (selecting && openId && window.matchMedia("(max-width: 760px)").matches) closeEditor();
+    if (selecting) fillBulkGroup();
+    renderList();
+    updateBulk();
+  }
+
+  function updateBulk() {
+    if (!selecting) return;
+    const n = selected.size;
+    $("bulk-count").textContent = n ? `${n} selected` : "Tap notes to select";
+    ["bulk-group", "bulk-pin", "bulk-trash"].forEach((id) => { $(id).disabled = !n; });
+  }
+
+  function fillBulkGroup() {
+    const sel = $("bulk-group");
+    sel.innerHTML = "";
+    sel.add(new Option("Move to…", ""));
+    sel.add(new Option("Inbox", "inbox"));
+    settings.groups.forEach((g) => sel.add(new Option(`${g.emoji ? g.emoji + " " : ""}${g.name}`, g.id)));
+    sel.value = "";
+  }
+
+  /** Applies a change to several notes. Keeps their order (no "edited" bump). */
+  async function applyToNotes(ids, mutator) {
+    if (ids.includes(openId)) await flushSave();
+    const list = ids.map((id) => notes.get(id)).filter(Boolean);
+    for (const n of list) {
+      mutator(n);
+      await persist(n, { touch: false });
+    }
+    if (openId && ids.includes(openId)) {
+      const open = notes.get(openId);
+      if (open) { fillGroupSelect(open); updatePinButton(open); }
+    }
+    renderSidebar();
+    renderList();
+    return list.length;
+  }
+
+  async function moveNotes(ids, groupId) {
+    const g = groupById(groupId);
+    const count = await applyToNotes(ids, (n) => { n.group = g ? g.id : "inbox"; });
+    toast(`Moved ${count} note${count === 1 ? "" : "s"} to ${g ? g.name : "Inbox"}`);
+  }
+
+  async function trashNotes(ids) {
+    const count = await applyToNotes(ids, (n) => { n.trashedAt = Date.now(); });
+    if (ids.includes(openId)) closeEditor(false);
+    toast(`Moved ${count} note${count === 1 ? "" : "s"} to Trash`, { label: "Undo", run: () => applyToNotes(ids, (n) => { n.trashedAt = null; }) });
+  }
+
+  let dragIds = null;
+  $("note-list").addEventListener("dragstart", (e) => {
+    const card = e.target.closest(".note-card");
+    if (!card) return;
+    dragIds = selecting && selected.has(card.dataset.id) ? [...selected] : [card.dataset.id];
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", dragIds.length + " note(s)");
+    app.classList.add("dragging");
+  });
+  $("note-list").addEventListener("dragend", () => {
+    dragIds = null;
+    app.classList.remove("dragging");
+    document.querySelectorAll(".drop-target").forEach((x) => x.classList.remove("drop-target"));
+  });
+  const dropTarget = (e) => e.target.closest("[data-group], .nav-item[data-filter=inbox], .nav-item[data-filter=pinned], .nav-item[data-filter=trash]");
+  $("sidebar").addEventListener("dragover", (e) => {
+    const t = dropTarget(e);
+    if (!t || !dragIds) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    document.querySelectorAll(".drop-target").forEach((x) => { if (x !== t) x.classList.remove("drop-target"); });
+    t.classList.add("drop-target");
+  });
+  $("sidebar").addEventListener("dragleave", (e) => {
+    const t = dropTarget(e);
+    if (t && !t.contains(e.relatedTarget)) t.classList.remove("drop-target");
+  });
+  $("sidebar").addEventListener("drop", async (e) => {
+    const t = dropTarget(e);
+    if (!t || !dragIds) return;
+    e.preventDefault();
+    t.classList.remove("drop-target");
+    const ids = dragIds;
+    dragIds = null;
+    if (t.dataset.group) await moveNotes(ids, t.dataset.group);
+    else if (t.dataset.filter === "inbox") await moveNotes(ids, "inbox");
+    else if (t.dataset.filter === "pinned") { await applyToNotes(ids, (n) => { n.pinned = true; }); toast("Pinned"); }
+    else if (t.dataset.filter === "trash") await trashNotes(ids);
+    if (selecting) setSelecting(false);
+  });
+
   // ----- Group dialog -------------------------------------------------------------
 
   let editingGroupId = null;
@@ -1280,7 +1480,7 @@
   }
 
   /** Small text prompt built on the confirm dialog. */
-  function askText(title, label, value) {
+  function askText(title, label, value, type) {
     const dlg = $("confirm-dialog");
     $("confirm-title").textContent = title;
     const text = $("confirm-text");
@@ -1289,10 +1489,12 @@
     input.className = "dialog-input";
     input.value = value || "";
     input.setAttribute("aria-label", label);
-    input.maxLength = 60;
+    input.maxLength = type === "password" ? 200 : 60;
+    if (type) input.type = type;
+    if (type === "password") input.autocomplete = "current-password";
     text.appendChild(input);
     const actions = dlg.querySelector(".dialog-actions");
-    actions.innerHTML = '<span class="spacer"></span><button value="cancel" class="btn small ghost">Cancel</button><button value="ok" class="btn small primary">Save</button>';
+    actions.innerHTML = '<span class="spacer"></span><button value="cancel" class="btn small ghost">Cancel</button><button value="ok" class="btn small primary">' + (type === "password" ? "Continue" : "Save") + "</button>";
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); dlg.close("ok"); } });
     return new Promise((resolve) => {
       dlg.returnValue = "cancel";
@@ -1466,8 +1668,46 @@
 
   $("note-list").addEventListener("click", (e) => {
     const card = e.target.closest(".note-card");
-    if (card) openNote(card.dataset.id);
+    if (!card) return;
+    if (selecting) {
+      const id = card.dataset.id;
+      if (selected.has(id)) selected.delete(id); else selected.add(id);
+      card.classList.toggle("selected", selected.has(id));
+      card.setAttribute("aria-pressed", String(selected.has(id)));
+      updateBulk();
+      return;
+    }
+    openNote(card.dataset.id);
   });
+  // Long-press (phone) or right-click (PC) on a note starts selecting.
+  $("note-list").addEventListener("contextmenu", (e) => {
+    const card = e.target.closest(".note-card");
+    if (!card || selecting || filter.kind === "trash") return;
+    e.preventDefault();
+    if (navigator.vibrate) navigator.vibrate(10);
+    setSelecting(true, card.dataset.id);
+  });
+  $("btn-select").addEventListener("click", () => setSelecting(!selecting));
+  $("bulk-done").addEventListener("click", () => setSelecting(false));
+  $("bulk-group").addEventListener("change", async () => {
+    const v = $("bulk-group").value;
+    if (!v || !selected.size) return;
+    await moveNotes([...selected], v);
+    setSelecting(false);
+  });
+  $("bulk-pin").addEventListener("click", async () => {
+    const ids = [...selected];
+    const allPinned = ids.every((id) => notes.get(id) && notes.get(id).pinned);
+    await applyToNotes(ids, (n) => { n.pinned = !allPinned; });
+    toast(allPinned ? "Unpinned" : "Pinned");
+    setSelecting(false);
+  });
+  $("bulk-trash").addEventListener("click", async () => {
+    await trashNotes([...selected]);
+    setSelecting(false);
+  });
+  $("btn-bio").addEventListener("click", bioUnlock);
+  $("btn-bio-setup").addEventListener("click", toggleBioSetup);
 
   $("search").addEventListener("input", () => {
     query = $("search").value.trim();
@@ -1597,6 +1837,7 @@
   document.addEventListener("keydown", (e) => {
     if (!key) return;
     if (e.key === "Escape" && !$("note-menu").hidden) { toggleMenu(false); return; }
+    if (e.key === "Escape" && selecting) { setSelecting(false); return; }
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === "k") {
       e.preventDefault();
