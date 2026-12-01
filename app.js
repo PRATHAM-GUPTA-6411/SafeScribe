@@ -94,7 +94,8 @@
     if (err && err.code === "permission-denied") {
       return "Firestore blocked this. Publish the new Firestore rules from the README (one-time step), then refresh.";
     }
-    return (err && err.message) || String(err);
+    const code = err && err.code ? ` (${err.code})` : "";
+    return ((err && err.message) || String(err)) + code;
   }
 
   /** Promise-based dialog. buttons: [{ label, value, kind }] */
@@ -221,8 +222,13 @@
       unlock: ["Unlock your vault", "This is not your Google password. It encrypts notes on this device and is never sent anywhere.", "Unlock notes"],
       migrate: ["One-time upgrade", "SafeScribe now uses stronger encryption. Enter your vault password once to move your notes over. Your old copies are left untouched as a backup.", "Unlock and upgrade"],
       create: ["Create your vault password", "Choose a password to encrypt your notes. It never leaves this device, and it cannot be recovered if you forget it.", "Create vault"],
-      reset: ["Reset vault", "Choose a new vault password.", "Reset and create new vault"]
+      reset: ["Reset vault", "Choose a new vault password.", "Reset and create new vault"],
+      error: ["Couldn't open your vault", "SafeScribe couldn't reach your data. Nothing was changed. Check the message below, then try again.", "Try again"]
     }[mode];
+    document.querySelectorAll("#form-unlock label[for=vault-password], #form-unlock .password-field").forEach((el) => {
+      if (!el.closest("#confirm-wrap")) el.hidden = mode === "error";
+    });
+    $("vault-password").required = mode !== "error";
     $("unlock-heading").textContent = copy[0];
     $("unlock-lede").textContent = copy[1];
     $("btn-unlock-submit").textContent = copy[2];
@@ -231,6 +237,7 @@
     $("vault-password").autocomplete = mode === "unlock" || mode === "migrate" ? "current-password" : "new-password";
     $("reset-copy").hidden = mode !== "reset";
     $("btn-forgot").hidden = !(mode === "unlock" || mode === "migrate");
+    if (mode === "error") $("btn-forgot").hidden = true;
     $("btn-cancel-reset").hidden = mode !== "reset";
   }
 
@@ -254,8 +261,9 @@
       }
       setProgress("");
     } catch (err) {
+      console.error("Vault check failed", err);
       setProgress("");
-      setUnlockMode("unlock");
+      setUnlockMode("error");
       showError($("unlock-error"), friendlyError(err));
     } finally {
       $("btn-unlock-submit").disabled = false;
@@ -293,6 +301,7 @@
     event.preventDefault();
     const err = $("unlock-error");
     showError(err, "");
+    if (unlockMode === "error" || (unlockMode === "unlock" && !vaultRecord)) return prepareUnlock();
     const password = $("vault-password").value;
     if (password.length < 8) return showError(err, "Use at least 8 characters.");
     const btn = $("btn-unlock-submit");

@@ -6,7 +6,7 @@
  * its own encrypted offline copy in IndexedDB. The vault password and key are
  * never written anywhere.
  */
-const CACHE_NAME = "safescribe-r1-1";
+const CACHE_NAME = "safescribe-r1-2";
 
 const APP_SHELL = [
   "./",

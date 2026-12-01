@@ -75,7 +75,21 @@ const firebaseConfig = {
     onAuth: (cb) => auth.onAuthStateChanged(cb),
 
     async getMeta(uid, id) {
-      const snap = await metaDoc(uid, id).get();
+      // Ask the server first; if the network is slow or offline, fall back to
+      // this device's cached copy (it exists after the first successful load).
+      let snap;
+      try {
+        snap = await metaDoc(uid, id).get({ source: "server" });
+      } catch (err) {
+        if (err.code === "permission-denied") throw err;
+        try {
+          snap = await metaDoc(uid, id).get({ source: "cache" });
+        } catch (cacheErr) {
+          throw err;
+        }
+        // Never treat "missing in cache" as "missing": that could start a new vault.
+        if (!snap.exists) throw err;
+      }
       return snap.exists ? snap.data() : null;
     },
     setMeta: (uid, id, data) => metaDoc(uid, id).set(data),
@@ -101,7 +115,7 @@ const firebaseConfig = {
     },
 
     async listLegacyNotes(uid) {
-      const snap = await legacyCol(uid).get();
+      const snap = await legacyCol(uid).get({ source: "server" }).catch(() => legacyCol(uid).get());
       return snap.docs.map((d) => {
         const data = d.data();
         const ts = (data.updatedAt && data.updatedAt.toMillis && data.updatedAt.toMillis()) || Date.now();
