@@ -4,9 +4,14 @@ Private notes that are encrypted **in your browser** before they are saved. Writ
 
 Live app: `https://pratham-gupta-6411.github.io/SafeScribe/`
 
-## Features (Release 1)
+## Features
 
-- **Rich notes**: text, headings, bullet/numbered lists with sub-lists, checklists (Editor.js; press `/` or `+`)
+- **Rich notes**: text, headings, bullet/numbered lists with sub-lists, checklists, **images** and **drawings** (Editor.js; press `/` or `+`)
+- **Images**: pick, paste or drag in a photo. It is resized in your browser (max 1600 px, under 450 KB), encrypted, and stored separately — no paid Firebase Storage needed
+- **Drawings**: a sketch pad with colours, pen sizes, eraser and undo; saved as strokes, so it stays sharp and follows the light/dark theme
+- **Share & export** (⋯ menu on a note): share through your phone's share sheet, export as PDF, Markdown or text, duplicate
+- **Templates**: to-do list, daily plan, meeting notes, project, study notes, plus your own ("Save as template")
+- **Share into SafeScribe** (Android, installed app): share text or a link from any app → pick SafeScribe → it lands in Inbox
 - **Organise**: Inbox, Pinned, coloured groups with emoji (Projects, Studies…), tags, 30-day Trash
 - **Find**: instant search across titles, text and tags with highlights (`Ctrl K`)
 - **Views**: list or grid, dark or light theme
@@ -15,7 +20,7 @@ Live app: `https://pratham-gupta-6411.github.io/SafeScribe/`
 - **Offline**: open and write without internet; changes sync when you're back online
 - **Safety**: auto-lock after 15 minutes idle, backup download (Markdown or JSON) and JSON import
 
-Shortcuts (PC): `Alt N` new note · `Ctrl K` search · `Ctrl S` save now · `Esc` close search
+Shortcuts (PC): `Alt N` new note · `Ctrl K` search · `Ctrl S` save now · `Ctrl P` export as PDF · `Esc` close search
 
 ## One-time setup after upgrading to Release 1
 
@@ -38,10 +43,11 @@ The password is never stored or sent anywhere. There is **no recovery**: if you 
 users/{uid}/meta/vault         { v, salt, iterations, check:{iv,ct}, migrated }   salt is not secret
 users/{uid}/meta/settings      { iv, ct }                                         encrypted groups
 users/{uid}/notes_v2/{noteId}  { iv, ct, rev, device, updatedAt }                 encrypted note
+users/{uid}/attachments/{id}   { iv, ct, noteId, type, size, createdAt }          encrypted image bytes
 users/{uid}/notes/{noteId}     { ciphertext, ... }                                old version (backup)
 ```
 
-What the database can see: how many notes you have, when they changed and roughly how big they are. Not titles, text, groups or tags.
+What the database can see: how many notes and images you have, which note an image belongs to (by random id), when they changed and roughly how big they are. Not titles, text, groups, tags, drawings or image contents.
 
 ## Run locally
 
@@ -59,11 +65,9 @@ python -m http.server 8080
 | `index.html`, `style.css` | Layout and themes |
 | `app.js` | UI, notes, groups, search, sync, backup |
 | `crypto.js` | Web Crypto encryption (and reading old CryptoJS notes once) |
-| `blocks.js` | Note content helpers (text ↔ blocks, Markdown export) |
+| `blocks.js` | Note content helpers (text ↔ blocks, Markdown/text/PDF export) |
+| `tools.js` | Editor blocks for images and drawings |
+| `drawing.js` | The sketch pad and drawing → SVG |
 | `firebase.js` | Firebase config, sign-in and Firestore reads/writes |
 | `service-worker.js`, `manifest.json` | Offline support and install as an app |
 | `vendor/` | Editor.js and CryptoJS, copied in so no build step is needed (see `vendor/LICENSES.md`) |
-
-## Coming in Release 2
-
-Images, drawings, sharing text from other Android apps into SafeScribe, per-note export (PDF, Markdown, text) and sharing, note templates.

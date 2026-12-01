@@ -24,7 +24,8 @@
   let vaultRecord = null;
   let unlockMode = "unlock"; // unlock | migrate | create | reset
   let notes = new Map();
-  let settings = { groups: [] };
+  let settings = { groups: [], templates: [] };
+  const mediaCache = new Map(); // attachment id -> Promise<object URL>
   let filter = loadPref("ss-filter", { kind: "all" });
   let view = loadPref("ss-view", "list");
   let query = "";
@@ -34,6 +35,7 @@
   let saveChain = Promise.resolve();
   let snapChain = Promise.resolve();
   let pendingRemote = null;
+  let forceSave = false; // "Keep mine" must re-send even if nothing new was typed
   let unsubs = [];
   let editor = null;
   let rendering = false;
@@ -167,6 +169,7 @@
     note.text = B.toText(note.doc);
     note.hay = (note.title + "\n" + note.text + "\n" + note.tags.map((t) => "#" + t).join(" ")).toLowerCase();
     note.checks = B.checklistStats(note.doc);
+    note.media = B.mediaStats(note.doc);
   }
 
   const payloadOf = (n) => ({
@@ -196,6 +199,96 @@
   const groupById = (id) => settings.groups.find((g) => g.id === id);
   const groupOf = (note) => groupById(note.group) || null;
 
+  // ----- Images (encrypted attachments) ----------------------------------------
+
+  async function compressImage(file) {
+    if (!file || !/^image\//.test(file.type)) throw new Error("That file is not an image.");
+    let src;
+    try {
+      src = await createImageBitmap(file, { imageOrientation: "from-image" });
+    } catch (e) {
+      src = await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error("This image format can't be opened here."));
+        img.src = URL.createObjectURL(file);
+      });
+    }
+    const sw = src.width || src.naturalWidth;
+    const sh = src.height || src.naturalHeight;
+    let max = 1600;
+    let q = 0.82;
+    for (let i = 0; i < 10; i++) {
+      const scale = Math.min(1, max / Math.max(sw, sh));
+      const w = Math.max(1, Math.round(sw * scale));
+      const h = Math.max(1, Math.round(sh * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(src, 0, 0, w, h);
+      const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", q));
+      if (blob && blob.size <= 450 * 1024) return { blob, w, h };
+      if (q > 0.5) q -= 0.12;
+      else { max = Math.round(max * 0.75); q = 0.75; }
+    }
+    throw new Error("That image is too large to save.");
+  }
+
+  const media = {
+    /** Resize → encrypt → store. Returns block data { att, w, h }. */
+    async upload(file) {
+      if (!key || !openId) throw new Error("Open a note first.");
+      const { blob, w, h } = await compressImage(file);
+      const box = await C.encryptBytes(key, new Uint8Array(await blob.arrayBuffer()));
+      const att = S.newAttachmentId(user.uid);
+      mediaCache.set(att, Promise.resolve(URL.createObjectURL(blob)));
+      S.putAttachment(user.uid, att, box, openId, "image/jpeg").catch((e) => toast(friendlyError(e)));
+      return { att, w, h };
+    },
+    /** Object URL for an attachment (decrypted on this device, cached in memory). */
+    url(att) {
+      if (!mediaCache.has(att)) {
+        const p = (async () => {
+          const d = await S.getAttachment(user.uid, att);
+          if (!d) throw new Error("missing");
+          const bytes = await C.decryptBytes(key, d);
+          return URL.createObjectURL(new Blob([bytes], { type: d.type || "image/jpeg" }));
+        })();
+        p.catch(() => mediaCache.delete(att));
+        mediaCache.set(att, p);
+      }
+      return mediaCache.get(att);
+    },
+    error(e) { toast(friendlyError(e)); }
+  };
+
+  async function attachmentDataUrl(att) {
+    const url = await media.url(att);
+    const blob = await (await fetch(url)).blob();
+    return new Promise((resolve) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.readAsDataURL(blob);
+    });
+  }
+
+  async function dataUrlToAttachment(dataUrl, noteId) {
+    const blob = await (await fetch(dataUrl)).blob();
+    const box = await C.encryptBytes(key, new Uint8Array(await blob.arrayBuffer()));
+    const att = S.newAttachmentId(user.uid);
+    mediaCache.set(att, Promise.resolve(URL.createObjectURL(blob)));
+    S.putAttachment(user.uid, att, box, noteId, blob.type || "image/jpeg").catch(() => {});
+    return att;
+  }
+
+  function clearMediaCache() {
+    mediaCache.forEach((p) => p.then((u) => URL.revokeObjectURL(u)).catch(() => {}));
+    mediaCache.clear();
+  }
+
   // ----- Settings (groups) -------------------------------------------------------
 
   async function saveSettings() {
@@ -207,7 +300,7 @@
     if (!data || !key) return;
     try {
       const s = await C.decryptJSON(key, data);
-      settings = { groups: Array.isArray(s.groups) ? s.groups : [] };
+      settings = { groups: Array.isArray(s.groups) ? s.groups : [], templates: Array.isArray(s.templates) ? s.templates : [] };
       renderSidebar();
       renderList();
       if (openId) fillGroupSelect(notes.get(openId));
@@ -320,7 +413,7 @@
         key = v.key;
         vaultRecord = { ...v.record, migrated: true };
         await S.setMeta(user.uid, "vault", vaultRecord);
-        settings = { groups: [] };
+        settings = { groups: [], templates: [] };
         await saveSettings();
       } else if (unlockMode === "migrate") {
         setProgress("Checking your password…");
@@ -333,7 +426,7 @@
         await migrateLegacy(ok);
         vaultRecord.migrated = true;
         await S.setMeta(user.uid, "vault", vaultRecord);
-        settings = { groups: [] };
+        settings = { groups: [], templates: [] };
         await saveSettings();
         if (ok.length < total) toast(`${total - ok.length} old note(s) could not be read with this password and were skipped.`);
       } else {
@@ -393,6 +486,7 @@
     unsubs = [];
     key = null;
     notes = new Map();
+    clearMediaCache();
     openId = null;
     dirty = false;
     pendingRemote = null;
@@ -453,6 +547,9 @@
         history.replaceState(null, "", location.pathname);
         createNote();
       }
+      let shared = null;
+      try { shared = JSON.parse(sessionStorage.getItem("ss-share") || "null"); sessionStorage.removeItem("ss-share"); } catch (e) { /* ignore */ }
+      if (shared) createFromShare(shared);
     }
     renderSidebar();
     renderList();
@@ -465,6 +562,7 @@
       if (n.trashedAt && n.trashedAt < cutoff) {
         notes.delete(n.id);
         S.deleteNote(user.uid, n.id).catch(() => {});
+        S.deleteAttachmentsForNote(user.uid, n.id).catch(() => {});
       }
     });
   }
@@ -579,6 +677,20 @@
         c.className = "check-stat" + (n.checks.done === n.checks.total ? " done" : "");
         c.innerHTML = '<svg><use href="#i-check"/></svg>';
         c.appendChild(document.createTextNode(`${n.checks.done}/${n.checks.total}`));
+        meta.appendChild(c);
+      }
+      if (n.media.images) {
+        const c = document.createElement("span");
+        c.className = "check-stat";
+        c.innerHTML = '<svg><use href="#i-image"/></svg>';
+        c.appendChild(document.createTextNode(String(n.media.images)));
+        meta.appendChild(c);
+      }
+      if (n.media.drawings) {
+        const c = document.createElement("span");
+        c.className = "check-stat";
+        c.innerHTML = '<svg><use href="#i-pen"/></svg>';
+        c.appendChild(document.createTextNode(String(n.media.drawings)));
         meta.appendChild(c);
       }
       n.tags.slice(0, 3).forEach((t) => {
@@ -701,13 +813,15 @@
     if (editor) return;
     editor = new window.EditorJS({
       holder: "editorjs",
-      placeholder: "Start writing… press / or + for lists, headings and checklists",
+      placeholder: "Start writing… press / or + for lists, checklists, images and drawings",
       minHeight: 160,
       autofocus: false,
       inlineToolbar: ["bold", "italic", "link"],
       tools: {
         header: { class: window.Header, inlineToolbar: true, config: { levels: [1, 2, 3], defaultLevel: 2 }, shortcut: "CMD+SHIFT+H" },
-        list: { class: window.EditorjsList, inlineToolbar: true, config: { defaultStyle: "unordered", maxLevel: 6 }, shortcut: "CMD+SHIFT+L" }
+        list: { class: window.EditorjsList, inlineToolbar: true, config: { defaultStyle: "unordered", maxLevel: 6 }, shortcut: "CMD+SHIFT+L" },
+        image: { class: window.SSTools.ImageTool, config: { media } },
+        drawing: { class: window.SSTools.DrawingTool }
       },
       onChange: () => { if (!rendering) markDirty(); }
     });
@@ -792,12 +906,24 @@
       const note = notes.get(openId);
       if (!note) return;
       dirty = false;
-      note.title = $("note-title").value;
+      const title = $("note-title").value;
+      let doc = note.doc;
       try {
-        note.doc = await editor.save();
+        doc = await editor.save();
       } catch (e) {
         console.error(e);
       }
+      // Editor.js also reports layout changes (e.g. an image finishing loading).
+      // Only save when the title or content really changed.
+      const sig = (d) => JSON.stringify((d.blocks || []).map((b) => [b.type, b.data]));
+      const force = forceSave;
+      forceSave = false;
+      if (!force && title === note.title && sig(doc) === sig(note.doc)) {
+        setSaveStatus("");
+        return;
+      }
+      note.title = title;
+      note.doc = doc;
       await persist(note);
       updateFooter(note);
       renderList();
@@ -806,25 +932,26 @@
     return saveChain;
   }
 
-  async function createNote() {
+  async function createNote(init = {}) {
     if (!key) return;
     await flushSave();
     if (query) { query = ""; $("search").value = ""; }
     if (filter.kind === "trash") setFilter({ kind: "all" });
-    const id = S.newNoteId(user.uid);
+    const id = init.id || S.newNoteId(user.uid);
     const note = normalizeNote(id, {
-      title: "",
-      doc: B.emptyDoc(),
-      group: filter.kind === "group" ? filter.value : "inbox",
-      tags: filter.kind === "tag" ? [filter.value] : [],
-      pinned: filter.kind === "pinned"
+      title: init.title || "",
+      doc: init.doc || B.emptyDoc(),
+      group: init.group || (filter.kind === "group" ? filter.value : "inbox"),
+      tags: init.tags || (filter.kind === "tag" ? [filter.value] : []),
+      pinned: init.pinned !== undefined ? init.pinned : filter.kind === "pinned"
     }, 0);
     notes.set(id, note);
     await persist(note);
     renderSidebar();
     renderList();
     await openNote(id);
-    $("note-title").focus();
+    if (init.focus !== false) $("note-title").focus();
+    return note;
   }
 
   function autoGrow(el) {
@@ -922,6 +1049,7 @@
     notes.delete(id);
     if (id === openId) closeEditor(false);
     S.deleteNote(user.uid, id).catch((e) => toast(friendlyError(e)));
+    S.deleteAttachmentsForNote(user.uid, id).catch(() => {});
     renderSidebar();
     renderList();
   }
@@ -934,6 +1062,7 @@
       notes.delete(n.id);
       if (n.id === openId) closeEditor(false);
       S.deleteNote(user.uid, n.id).catch(() => {});
+      S.deleteAttachmentsForNote(user.uid, n.id).catch(() => {});
     });
     renderSidebar();
     renderList();
@@ -1017,7 +1146,13 @@
     const all = [...notes.values()].filter((n) => !n.trashedAt).sort((a, b) => b.updatedAt - a.updatedAt);
     const stamp = new Date().toISOString().slice(0, 10);
     if (choice === "json") {
-      const data = { app: "SafeScribe", format: 1, exportedAt: new Date().toISOString(), groups: settings.groups, notes: all.map(payloadOf) };
+      const attachments = {};
+      const ids = all.flatMap((n) => B.attachmentIds(n.doc));
+      for (let i = 0; i < ids.length; i++) {
+        toast(`Preparing images ${i + 1} of ${ids.length}…`);
+        try { attachments[ids[i]] = await attachmentDataUrl(ids[i]); } catch (e) { /* skip unavailable */ }
+      }
+      const data = { app: "SafeScribe", format: 2, exportedAt: new Date().toISOString(), groups: settings.groups, templates: settings.templates, notes: all.map(payloadOf), attachments };
       download(`safescribe-backup-${stamp}.json`, JSON.stringify(data, null, 2), "application/json");
     } else {
       const parts = all.map((n) => {
@@ -1043,9 +1178,21 @@
     (data.groups || []).forEach((g) => {
       if (g && g.id && g.name && !groupById(g.id)) { settings.groups.push({ id: g.id, name: g.name, emoji: g.emoji || "", color: g.color || COLORS[0] }); groupsChanged = true; }
     });
+    (data.templates || []).forEach((t) => {
+      if (t && t.id && t.name && t.doc && !settings.templates.find((x) => x.id === t.id)) { settings.templates.push(t); groupsChanged = true; }
+    });
     if (groupsChanged) await saveSettings();
+    const atts = data.attachments || {};
     for (const p of data.notes) {
       const id = S.newNoteId(user.uid);
+      if (p.doc && Array.isArray(p.doc.blocks)) {
+        for (const b of p.doc.blocks) {
+          if (b.type === "image" && b.data && b.data.att) {
+            const src = atts[b.data.att];
+            if (typeof src === "string" && src.startsWith("data:image/")) b.data.att = await dataUrlToAttachment(src, id);
+          }
+        }
+      }
       const note = normalizeNote(id, p, 0);
       notes.set(id, note);
       await persist(note, { touch: false });
@@ -1053,6 +1200,203 @@
     renderSidebar();
     renderList();
     toast(`Imported ${data.notes.length} note(s)`);
+  }
+
+  // ----- Note menu: share, export, duplicate, template ---------------------------
+
+  const safeFileName = (n) => ((n.title || "Untitled").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 80) || "Untitled");
+
+  async function currentNote() {
+    await flushSave();
+    return notes.get(openId);
+  }
+
+  function toggleMenu(open) {
+    const m = $("note-menu");
+    const show = open === undefined ? m.hidden : open;
+    m.hidden = !show;
+    $("btn-more").setAttribute("aria-expanded", String(show));
+  }
+
+  async function shareNote(n) {
+    const text = [n.title || "Untitled", B.toPlain(n.doc)].filter(Boolean).join("\n\n");
+    if (navigator.share) {
+      try { await navigator.share({ title: n.title || "Note", text }); } catch (e) { /* cancelled */ }
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Copied to clipboard. Paste it anywhere to share.");
+    } catch (e) {
+      toast("Sharing isn't available in this browser.");
+    }
+  }
+
+  async function exportMarkdown(n) {
+    const images = {};
+    for (const att of B.attachmentIds(n.doc)) {
+      try { images[att] = await attachmentDataUrl(att); } catch (e) { /* skip */ }
+    }
+    const md = `# ${n.title || "Untitled"}\n\n${B.toMarkdown(n.doc, { images })}\n`;
+    download(safeFileName(n) + ".md", md, "text/markdown");
+  }
+
+  function exportText(n) {
+    download(safeFileName(n) + ".txt", `${n.title || "Untitled"}\n\n${B.toPlain(n.doc)}\n`, "text/plain");
+  }
+
+  async function printNote(n) {
+    const images = {};
+    for (const att of B.attachmentIds(n.doc)) {
+      try { images[att] = await media.url(att); } catch (e) { /* skip */ }
+    }
+    const g = groupOf(n);
+    const meta = [g ? g.name : "", n.tags.map((t) => "#" + t).join(" "), new Date(n.updatedAt).toLocaleString()].filter(Boolean).join(" · ");
+    const root = $("print-root");
+    root.innerHTML = `<article><h1>${B.escapeHtml(n.title || "Untitled")}</h1><p class="print-meta">${B.escapeHtml(meta)}</p>${B.toHTML(n.doc, { images, ink: "#111111" })}</article>`;
+    await Promise.all([...root.querySelectorAll("img")].map((img) => (img.complete ? null : new Promise((r) => { img.onload = img.onerror = r; }))));
+    const oldTitle = document.title;
+    document.title = safeFileName(n);
+    const done = () => { document.title = oldTitle; root.innerHTML = ""; window.removeEventListener("afterprint", done); };
+    window.addEventListener("afterprint", done);
+    window.print();
+  }
+
+  async function duplicateNote(n) {
+    const id = S.newNoteId(user.uid);
+    const doc = JSON.parse(JSON.stringify(n.doc));
+    for (const b of doc.blocks) {
+      if (b.type === "image" && b.data && b.data.att) {
+        const d = await S.getAttachment(user.uid, b.data.att).catch(() => null);
+        if (!d) continue;
+        const na = S.newAttachmentId(user.uid);
+        S.putAttachment(user.uid, na, { iv: d.iv, ct: d.ct }, id, d.type).catch(() => {});
+        if (mediaCache.has(b.data.att)) mediaCache.set(na, mediaCache.get(b.data.att));
+        b.data.att = na;
+      }
+    }
+    await createNote({ id, title: (n.title || "Untitled") + " (copy)", doc, group: n.group, tags: n.tags.slice(), pinned: false, focus: false });
+    toast("Duplicated");
+  }
+
+  /** Small text prompt built on the confirm dialog. */
+  function askText(title, label, value) {
+    const dlg = $("confirm-dialog");
+    $("confirm-title").textContent = title;
+    const text = $("confirm-text");
+    text.textContent = "";
+    const input = document.createElement("input");
+    input.className = "dialog-input";
+    input.value = value || "";
+    input.setAttribute("aria-label", label);
+    input.maxLength = 60;
+    text.appendChild(input);
+    const actions = dlg.querySelector(".dialog-actions");
+    actions.innerHTML = '<span class="spacer"></span><button value="cancel" class="btn small ghost">Cancel</button><button value="ok" class="btn small primary">Save</button>';
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); dlg.close("ok"); } });
+    return new Promise((resolve) => {
+      dlg.returnValue = "cancel";
+      dlg.addEventListener("close", () => resolve(dlg.returnValue === "ok" ? input.value.trim() : null), { once: true });
+      dlg.showModal();
+      input.focus();
+      input.select();
+    });
+  }
+
+  async function saveAsTemplate(n) {
+    const name = await askText("Save as template", "Template name", n.title || "My template");
+    if (!name) return;
+    const doc = JSON.parse(JSON.stringify(n.doc));
+    const hadImages = doc.blocks.some((b) => b.type === "image");
+    doc.blocks = doc.blocks.filter((b) => b.type !== "image");
+    settings.templates.push({ id: "t" + Date.now().toString(36), name, title: n.title || "", doc });
+    try { await saveSettings(); } catch (e) { return toast(friendlyError(e)); }
+    toast(hadImages ? "Template saved (images aren't kept in templates)" : "Template saved");
+  }
+
+  const today = () => new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  const P = (text) => ({ type: "paragraph", data: { text } });
+  const H = (text, level = 2) => ({ type: "header", data: { text, level } });
+  const L = (style, items) => ({ type: "list", data: { style, meta: style === "checklist" ? {} : style === "ordered" ? { counterType: "numeric" } : {}, items: items.map((t) => ({ content: t, meta: style === "checklist" ? { checked: false } : {}, items: [] })) } });
+  const docOf = (blocks) => ({ time: Date.now(), blocks, version: "2.31.7" });
+
+  const BUILTIN_TEMPLATES = [
+    { id: "b-todo", name: "To-do list", icon: "✅", make: () => ({ title: "To-do", doc: docOf([L("checklist", ["", "", ""])]) }) },
+    { id: "b-day", name: "Daily plan", icon: "🗓️", make: () => ({ title: "Plan · " + today(), doc: docOf([H("Top 3 today"), L("checklist", ["", "", ""]), H("Schedule"), L("unordered", [""]), H("Notes"), P("")]) }) },
+    { id: "b-meet", name: "Meeting notes", icon: "👥", make: () => ({ title: "Meeting · " + today(), doc: docOf([H("Who"), P(""), H("Agenda"), L("unordered", [""]), H("Notes"), P(""), H("Action items"), L("checklist", [""])]) }) },
+    { id: "b-project", name: "Project", icon: "🚀", make: () => ({ title: "Project name", doc: docOf([H("Goal"), P(""), H("Tasks"), L("checklist", ["", ""]), H("Links"), L("unordered", [""]), H("Ideas"), L("unordered", [""])]) }) },
+    { id: "b-study", name: "Study notes", icon: "📚", make: () => ({ title: "Subject · Topic", doc: docOf([H("Key points"), L("unordered", [""]), H("Formulas / definitions"), P(""), H("Questions to revise"), L("checklist", [""])]) }) }
+  ];
+
+  function openTemplates() {
+    app.classList.remove("sidebar-open");
+    $("scrim").hidden = true;
+    const list = $("template-list");
+    list.innerHTML = "";
+    const add = (label, icon, onPick, onDelete) => {
+      const row = document.createElement("div");
+      row.className = "template-row";
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "template-item";
+      const i = document.createElement("span");
+      i.className = "template-icon";
+      i.textContent = icon;
+      const t = document.createElement("span");
+      t.textContent = label;
+      b.append(i, t);
+      b.addEventListener("click", () => { $("templates-dialog").close(); onPick(); });
+      row.appendChild(b);
+      if (onDelete) {
+        const x = document.createElement("button");
+        x.type = "button";
+        x.className = "icon-btn tiny";
+        x.setAttribute("aria-label", "Delete template " + label);
+        x.innerHTML = '<svg><use href="#i-trash"/></svg>';
+        x.addEventListener("click", onDelete);
+        row.appendChild(x);
+      }
+      list.appendChild(row);
+    };
+    add("Blank note", "📝", () => createNote());
+    BUILTIN_TEMPLATES.forEach((t) => add(t.name, t.icon, () => createNote(t.make())));
+    if (settings.templates.length) {
+      const h = document.createElement("p");
+      h.className = "template-heading";
+      h.textContent = "Your templates";
+      list.appendChild(h);
+      settings.templates.forEach((t) => add(t.name, "⭐", () => createNote({ title: t.title, doc: JSON.parse(JSON.stringify(t.doc)) }), async () => {
+        settings.templates = settings.templates.filter((x) => x.id !== t.id);
+        await saveSettings().catch((e) => toast(friendlyError(e)));
+        openTemplates();
+      }));
+    }
+    if (!$("templates-dialog").open) $("templates-dialog").showModal();
+  }
+
+  /** Text, links or titles shared from another app (Android share sheet). */
+  function linkify(escaped) {
+    return escaped.replace(/https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]/g, (u) => `<a href="${u}">${u}</a>`);
+  }
+  function createFromShare(sh) {
+    const text = String(sh.text || "").trim();
+    const url = String(sh.url || "").trim();
+    let title = String(sh.title || "").trim();
+    let body = text;
+    if (!title) {
+      const first = (text.split("\n")[0] || url || "Shared note").trim();
+      title = first.length > 80 ? first.slice(0, 77) + "…" : first;
+      if (first === text) body = "";
+    }
+    const doc = B.textToBlocks(body);
+    doc.blocks.forEach((b) => {
+      if (b.type === "paragraph") b.data.text = linkify(b.data.text);
+      if (b.type === "list") b.data.items.forEach((it) => { it.content = linkify(it.content); });
+    });
+    if (url && !text.includes(url)) doc.blocks.push(P(linkify(B.escapeHtml(url))));
+    if (!doc.blocks.length && /^https?:/.test(title)) doc.blocks.push(P(linkify(B.escapeHtml(title))));
+    createNote({ title, doc, group: "inbox", tags: [], pinned: false, focus: false })
+      .then(() => toast("Saved to Inbox"));
   }
 
   // ----- Events -------------------------------------------------------------------
@@ -1210,6 +1554,7 @@
     pendingRemote = null;
     $("conflict-banner").hidden = true;
     dirty = true;
+    forceSave = true;
     flushSave();
   });
 
@@ -1227,8 +1572,31 @@
     if (f) importBackup(f);
   });
 
+  $("btn-more").addEventListener("click", (e) => { e.stopPropagation(); toggleMenu(); });
+  document.addEventListener("click", (e) => { if (!$("note-menu").hidden && !e.target.closest("#note-menu")) toggleMenu(false); });
+  $("note-menu").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-action]");
+    if (!b) return;
+    toggleMenu(false);
+    const n = await currentNote();
+    if (!n) return;
+    const act = b.dataset.action;
+    try {
+      if (act === "share") await shareNote(n);
+      else if (act === "pdf") await printNote(n);
+      else if (act === "md") await exportMarkdown(n);
+      else if (act === "txt") exportText(n);
+      else if (act === "duplicate") await duplicateNote(n);
+      else if (act === "template") await saveAsTemplate(n);
+    } catch (err) {
+      toast(friendlyError(err));
+    }
+  });
+  $("btn-templates").addEventListener("click", openTemplates);
+
   document.addEventListener("keydown", (e) => {
     if (!key) return;
+    if (e.key === "Escape" && !$("note-menu").hidden) { toggleMenu(false); return; }
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === "k") {
       e.preventDefault();
@@ -1238,6 +1606,9 @@
     } else if (e.altKey && !mod && e.code === "KeyN") {
       e.preventDefault();
       createNote();
+    } else if (mod && e.key.toLowerCase() === "p" && openId) {
+      e.preventDefault();
+      currentNote().then((n) => n && printNote(n));
     } else if (mod && e.key.toLowerCase() === "s") {
       e.preventDefault();
       flushSave();
@@ -1264,6 +1635,17 @@
     navigator.serviceWorker.register("service-worker.js").catch(() => {});
   }
 
+  // Android share sheet → ?share_title=&share_text=&share_url= (see manifest.json).
+  // Keep it until the vault is unlocked, then turn it into a note.
+  (() => {
+    const q = new URLSearchParams(location.search);
+    if (!["share_title", "share_text", "share_url"].some((k) => q.get(k))) return;
+    try {
+      sessionStorage.setItem("ss-share", JSON.stringify({ title: q.get("share_title") || "", text: q.get("share_text") || "", url: q.get("share_url") || "" }));
+    } catch (e) { /* ignore */ }
+    history.replaceState(null, "", location.pathname);
+  })();
+
   if (!S.init()) {
     $("config-warning").hidden = false;
     $("btn-google").disabled = true;
@@ -1289,5 +1671,5 @@
   });
 
   // Exposed for automated tests only (no secrets: the key is non-extractable).
-  window.__SS_DEBUG__ = { state: () => ({ notes, settings, filter, openId, dirty, view }) };
+  window.__SS_DEBUG__ = { state: () => ({ notes, settings, filter, openId, dirty, view }), editor: () => editor };
 })();

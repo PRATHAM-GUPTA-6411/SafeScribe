@@ -38,6 +38,14 @@
       <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
       <symbol id="i-restore" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5"/></symbol>
       <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3z"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></symbol>
+      <symbol id="i-template" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M9 9v11"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5L6 20"/></symbol>
+      <symbol id="i-pen" viewBox="0 0 24 24"><path d="m14 4 6 6-10 10H4v-6z"/></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+      <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m7 21-4-4 11-11 7 7-8 8z"/><path d="M7 21h14M9.5 10.5l7 7"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
     </svg>
 
@@ -106,6 +114,8 @@
           <button type="button" class="icon-btn only-mobile" data-close-sidebar aria-label="Close menu"><svg><use href="#i-x"/></svg></button>
         </div>
         <button type="button" id="btn-new-side" class="btn primary wide new-btn"><svg><use href="#i-plus"/></svg> New note <kbd class="only-desktop">Alt N</kbd></button>
+
+        <button type="button" id="btn-templates" class="nav-item templates-btn"><svg><use href="#i-template"/></svg><span>New from template</span></button>
 
         <nav class="side-nav">
           <button type="button" class="nav-item" data-filter="all"><svg><use href="#i-notes"/></svg><span>All notes</span><em data-count="all"></em></button>
@@ -182,6 +192,16 @@
               <button type="button" id="btn-pin" class="icon-btn" aria-pressed="false" title="Pin" aria-label="Pin note"><svg><use href="#i-pin"/></svg></button>
               <button type="button" id="btn-restore" class="icon-btn" title="Restore" aria-label="Restore note" hidden><svg><use href="#i-restore"/></svg></button>
               <button type="button" id="btn-trash" class="icon-btn" title="Move to Trash" aria-label="Move to Trash"><svg><use href="#i-trash"/></svg></button>
+              <button type="button" id="btn-more" class="icon-btn" title="Share, export and more" aria-label="More actions" aria-haspopup="menu" aria-expanded="false"><svg><use href="#i-dots"/></svg></button>
+            </div>
+            <div id="note-menu" class="menu" role="menu" hidden>
+              <button type="button" role="menuitem" data-action="share"><svg><use href="#i-share"/></svg>Share</button>
+              <button type="button" role="menuitem" data-action="pdf"><svg><use href="#i-file"/></svg>Export as PDF</button>
+              <button type="button" role="menuitem" data-action="md"><svg><use href="#i-download"/></svg>Export as Markdown</button>
+              <button type="button" role="menuitem" data-action="txt"><svg><use href="#i-download"/></svg>Export as text</button>
+              <hr />
+              <button type="button" role="menuitem" data-action="duplicate"><svg><use href="#i-copy"/></svg>Duplicate</button>
+              <button type="button" role="menuitem" data-action="template"><svg><use href="#i-template"/></svg>Save as template</button>
             </div>
           </div>
 
@@ -249,6 +269,39 @@
       </form>
     </dialog>
 
+    <!-- Drawing pad -->
+    <dialog id="draw-dialog" class="draw-dialog" aria-label="Drawing">
+      <div class="draw-top">
+        <button type="button" class="btn small ghost" data-draw-action="cancel">Cancel</button>
+        <div class="draw-tools">
+          <div id="draw-colors" class="draw-group"></div>
+          <div id="draw-sizes" class="draw-group"></div>
+          <div class="draw-group">
+            <button type="button" class="icon-btn" data-draw-action="eraser" title="Eraser" aria-label="Eraser"><svg><use href="#i-eraser"/></svg></button>
+            <button type="button" class="icon-btn" data-draw-action="undo" title="Undo (Ctrl Z)" aria-label="Undo"><svg><use href="#i-undo"/></svg></button>
+            <button type="button" class="icon-btn" data-draw-action="clear" title="Clear" aria-label="Clear"><svg><use href="#i-trash"/></svg></button>
+          </div>
+        </div>
+        <button type="button" class="btn small primary" data-draw-action="done">Done</button>
+      </div>
+      <div class="draw-stage"><canvas id="draw-canvas"></canvas></div>
+    </dialog>
+
+    <!-- Templates -->
+    <dialog id="templates-dialog" class="dialog">
+      <form method="dialog">
+        <h3>New from template</h3>
+        <div id="template-list" class="template-list"></div>
+        <div class="dialog-actions">
+          <span class="spacer"></span>
+          <button value="cancel" class="btn small ghost">Close</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Rendered note for Export as PDF (only visible when printing) -->
+    <div id="print-root" class="print-root" aria-hidden="true"></div>
+
     <input id="import-file" type="file" accept="application/json,.json" hidden />
     <div id="toast" class="toast" hidden role="status"></div>
 
@@ -260,6 +313,8 @@
     <script src="vendor/editorjs.umd.js"></script>
     <script src="vendor/header.umd.js"></script>
     <script src="vendor/editorjs-list.umd.js"></script>
+    <script src="drawing.js"></script>
+    <script src="tools.js"></script>
     <script src="crypto.js"></script>
     <script src="blocks.js"></script>
     <script src="firebase.js"></script>
